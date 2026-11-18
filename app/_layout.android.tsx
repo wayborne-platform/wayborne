@@ -1,24 +1,28 @@
-import { NativeTabs } from "expo-router/native-tabs";
+import { Tabs } from "expo-router/js-tabs";
+import { FloatingTabBar, type FloatingTab } from "@/ui/FloatingTabBar";
+import { UiRoot } from "@/ui/UiRoot";
+
+const tabs = [
+  { name: "index", title: "Home", icon: "home", testID: "home-tab" },
+  { name: "trips", title: "Trips", icon: "map", testID: "trips-tab" },
+  { name: "live", title: "Live", icon: "connection", testID: "live-tab" },
+] as const satisfies readonly FloatingTab[];
 
 /**
- * Root layout. Expo Router renders it around every route and draws the native tab bar.
- * Each trigger's testID is the tab's `id=` selector for scenarios; on Android it is the item's resource id.
+ * Root layout on Android: the three tabs under the custom floating tab bar.
+ * Every other platform uses `_layout.tsx`, the system tab bar. Each tab's testID is its `id=` selector for scenarios.
  */
 export default function RootLayout() {
   return (
-    <NativeTabs>
-      <NativeTabs.Trigger name="index" testID="home-tab">
-        <NativeTabs.Trigger.Label>Home</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Icon sf="house" md="home" />
-      </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="trips" testID="trips-tab">
-        <NativeTabs.Trigger.Label>Trips</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Icon sf="map" md="route" />
-      </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="live" testID="live-tab">
-        <NativeTabs.Trigger.Label>Live</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Icon sf="gauge.with.needle" md="speed" />
-      </NativeTabs.Trigger>
-    </NativeTabs>
+    <UiRoot>
+      <Tabs
+        tabBar={(props) => <FloatingTabBar {...props} tabs={tabs} />}
+        screenOptions={{ headerShown: false }}
+      >
+        {tabs.map((tab) => (
+          <Tabs.Screen key={tab.name} name={tab.name} options={{ title: tab.title }} />
+        ))}
+      </Tabs>
+    </UiRoot>
   );
 }
