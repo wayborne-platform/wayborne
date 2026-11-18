@@ -27,7 +27,18 @@ export type Driver = {
   press(id: string): Promise<void>;
   /** Fails the step unless the element with this testID is visible right now. */
   expectVisible(id: string): Promise<void>;
+  /**
+   * Switches the device to light or dark appearance and gives the app a moment to redraw.
+   * A run that calls it leaves the device in light appearance when it ends.
+   */
+  setAppearance(mode: Appearance): Promise<void>;
 };
+
+/** The system appearances a scenario can put the device in. */
+type Appearance = "light" | "dark";
+
+/** agent-device cannot read the appearance back, so a run that changed it ends in this one. */
+const defaultAppearance: Appearance = "light";
 
 /** A scenario file's default export: one behaviour the user sees, as named steps over the driver. */
 export type Scenario = {
@@ -185,10 +196,16 @@ function agentDevice(command: string) {
 }
 type AgentDevice = ReturnType<typeof agentDevice>;
 
-/** The driver a scenario's steps receive. Selectors are always testIDs. */
-function makeDriver(device: AgentDevice): Driver {
+/** The driver a scenario's steps receive. Selectors are always testIDs. `onAppearance` runs before each appearance change. */
+function makeDriver(device: AgentDevice, onAppearance: () => void): Driver {
   const selector = (id: string) => `id=${JSON.stringify(id)}`;
   return {
+    async setAppearance(mode) {
+      onAppearance();
+      await device(["settings", "appearance", mode]);
+      // The app redraws after Android delivers the configuration change; nothing on screen marks the end.
+      await sleep(1_500);
+    },
     async waitFor(id, timeoutMs = 10_000) {
       await device(["wait", selector(id), String(timeoutMs)], timeoutMs + 30_000);
     },
@@ -463,6 +480,7 @@ async function main(): Promise<Report> {
   let port = 0;
   let device: AgentDevice | null = null;
   let recording = false;
+  let appearanceChanged = false;
   const onSignal = () => {
     if (metro) stopMetro(metro);
     process.exit(exitCodes["could-not-run"]);
@@ -510,7 +528,9 @@ async function main(): Promise<Report> {
     progress("warming the bundle");
     await warmBundle(port);
 
-    const driver = makeDriver(bound);
+    const driver = makeDriver(bound, () => {
+      appearanceChanged = true;
+    });
     const steps = [
       {
         name: `Open the app and wait for ${scenario.startsAt}`,
@@ -561,6 +581,10 @@ async function main(): Promise<Report> {
         if (at(artifact, "artifactType") === "screen-recording" && typeof file === "string")
           facts.videos.push(path.relative(runDir, file));
       }
+    }
+    if (device && appearanceChanged) {
+      progress(`setting the device back to ${defaultAppearance} appearance`);
+      await device(["settings", "appearance", defaultAppearance]).catch(() => null);
     }
     if (metro) {
       progress("stopping the Metro this run started");
