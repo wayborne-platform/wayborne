@@ -1,4 +1,4 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "entry": ["scenarios/*.ts", "fingerprint.config.js"]
+  "entry": ["scenarios/*.ts", "fingerprint.config.js", "scripts/make-synthetic-drive.ts"]
 }
