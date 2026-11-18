@@ -1,0 +1,215 @@
+/*
+ * Wayborne design tokens. This is the only file that defines colours, shadows, type, spacing,
+ * radii and sizes. Components reach them through Tailwind classes such as `bg-card`,
+ * `shadow-raised`, `text-title`, `px-page` and `rounded-panel-lg`.
+ *
+ * Colours and shadows come from the legacy theme (src/contexts/ThemeContext.tsx) with the same
+ * role names. Type, spacing and radii were literals in the legacy app; the scales below are the
+ * smallest set that reproduces the Home, Trips and Live screens.
+ */
+@import "tailwindcss" source(none);
+@import "uniwind";
+
+/* Where class names live. Tailwind would otherwise scan only this folder. */
+@source "../../app";
+@source "..";
+
+/* Theme-independent tokens. Tailwind's default palettes and scales are cleared, so only these exist. */
+@theme {
+  /*
+   * Colour role names. Declaring them here is what makes Tailwind generate `bg-card`, `text-text`
+   * and the rest. The placeholder is never seen: the light and dark blocks below override every one.
+   */
+  --color-*: initial;
+  --color-primary: currentColor;
+  --color-primary-on: currentColor;
+  --color-primary-tint: currentColor;
+  --color-success: currentColor;
+  --color-warning: currentColor;
+  --color-error: currentColor;
+  --color-background: currentColor;
+  --color-card: currentColor;
+  --color-surface: currentColor;
+  --color-surface-elevated: currentColor;
+  --color-text: currentColor;
+  --color-text-secondary: currentColor;
+  --color-text-muted: currentColor;
+  --color-border: currentColor;
+  --color-shadow: currentColor;
+  --color-nav-background: currentColor;
+  --color-chip-blue: currentColor;
+  --color-chip-green: currentColor;
+  --color-chip-orange: currentColor;
+  --color-chip-purple: currentColor;
+  --color-chip-yellow: currentColor;
+  --color-neo-light: currentColor;
+  --color-neo-dark: currentColor;
+  --color-groove: currentColor;
+
+  --shadow-*: initial;
+  --inset-shadow-*: initial;
+  --drop-shadow-*: initial;
+  --text-shadow-*: initial;
+  --radius-*: initial;
+  --text-*: initial;
+  --leading-*: initial;
+  --tracking-*: initial;
+
+  /* Spacing: one step is 4pt, so `p-5` is 20 and `mt-4.5` is 18. Named roles for repeated layout. */
+  --spacing: 4px;
+  --spacing-page: 20px;
+  --spacing-section: 32px;
+  --spacing-panel: 18px;
+
+  /* Fixed sizes. The Android tab bar, the room screens leave under it, and the Home score dial. */
+  --spacing-tab-bar: 65px;
+  --spacing-tab-clearance: 100px;
+  --spacing-dial: 196px;
+  --spacing-dial-groove: 176px;
+  --spacing-dial-puck: 142px;
+
+  /* Type roles (size / line height / weight). Weight on a role is its default; `font-*` overrides it. */
+  --text-title: 34px;
+  --text-title--line-height: 41px;
+  --text-title--font-weight: 700;
+  --text-value-lg: 28px;
+  --text-value-lg--line-height: 34px;
+  --text-value-lg--font-weight: 700;
+  --text-section: 22px;
+  --text-section--line-height: 28px;
+  --text-section--font-weight: 700;
+  --text-value: 20px;
+  --text-headline: 17px;
+  --text-headline--line-height: 22px;
+  --text-row: 16px;
+  --text-row--line-height: 21px;
+  --text-body: 15px;
+  --text-body--line-height: 20px;
+  --text-message: 15px;
+  --text-message--line-height: 22px;
+  --text-caption: 13px;
+  --text-caption--line-height: 18px;
+  --text-tab: 10px;
+
+  /* Icon glyph sizes. Icons are font glyphs, so these are `text-*` sizes too. */
+  --text-icon-sm: 20px;
+  --text-icon-md: 22px;
+  --text-icon-lg: 24px;
+  --text-icon-dial: 31px;
+  --text-icon-state: 42px;
+
+  /* Radii. Circles use `rounded-full`. */
+  --radius-track: 3px;
+  --radius-tile: 10px;
+  --radius-panel: 20px;
+  --radius-tab-bar: 22px;
+  --radius-panel-lg: 24px;
+}
+
+/* Per-theme colours and shadow recipes. Uniwind picks the block that matches the system appearance. */
+@layer theme {
+  :root {
+    @variant light {
+      --color-primary: #1e58d8;
+      --color-primary-on: #ffffff;
+      /* Primary at 10% (legacy `${primary}1A`). Opacity modifiers cannot mix a themed colour. */
+      --color-primary-tint: #1e58d81a;
+      --color-success: #3dd588;
+      --color-warning: #f59e0b;
+      --color-error: #e5484d;
+      /* Page, raised panel fill, and well fill (one step darker than the page). */
+      --color-background: #e9ecf1;
+      --color-card: #f1f3f6;
+      --color-surface: #e1e5eb;
+      --color-surface-elevated: #f6f7f9;
+      --color-text: #141a26;
+      --color-text-secondary: #576071;
+      --color-text-muted: #7a8394;
+      /* Hairlines between rows and cells. */
+      --color-border: rgba(20, 26, 38, 0.07);
+      --color-shadow: #1c2740;
+      /* Android tab bar fill. Opaque, because the bar has no blur and content would show through. */
+      --color-nav-background: #f1f3f6;
+      --color-chip-blue: #1e58d8;
+      --color-chip-green: #3dd588;
+      --color-chip-orange: #f2711c;
+      --color-chip-purple: #7c5cfa;
+      --color-chip-yellow: #f5a623;
+      --color-neo-light: #ffffff;
+      --color-neo-dark: #1c2740;
+      /* Score dial groove, a step darker than `surface` so the empty track still reads. */
+      --color-groove: #d6dbe3;
+
+      /* Raised: top highlight, bottom shade, faint ring, short drop, pale lift up-left. */
+      --shadow-raised:
+        inset 0 1px 0 rgba(255, 255, 255, 0.95), inset 0 -1px 0 rgba(28, 39, 64, 0.06),
+        0 0 0 1px rgba(28, 39, 64, 0.05), 0 10px 20px -10px rgba(28, 39, 64, 0.32),
+        -5px -5px 12px -4px rgba(255, 255, 255, 0.85);
+      /* Inset: a carved well. */
+      --shadow-inset:
+        inset 0 2px 4px rgba(28, 39, 64, 0.12), inset 0 -1px 0 rgba(255, 255, 255, 0.9);
+      /* Accent: raised edges on a primary fill with a neutral drop. */
+      --shadow-accent:
+        inset 0 1px 0 rgba(255, 255, 255, 0.3), inset 0 -1px 0 rgba(0, 0, 0, 0.2),
+        0 8px 16px -8px rgba(28, 39, 64, 0.45);
+    }
+
+    @variant dark {
+      --color-primary: #4c8dff;
+      --color-primary-on: #ffffff;
+      --color-primary-tint: #4c8dff1a;
+      --color-success: #3dd588;
+      --color-warning: #fbbf24;
+      --color-error: #ff6369;
+      --color-background: #121315;
+      --color-card: #1c1d20;
+      --color-surface: #0f1013;
+      --color-surface-elevated: #222327;
+      --color-text: #eeeff2;
+      --color-text-secondary: #9da3ae;
+      --color-text-muted: #6b717c;
+      --color-border: rgba(255, 255, 255, 0.06);
+      --color-shadow: #000000;
+      --color-nav-background: #1c1d20;
+      --color-chip-blue: #4c8dff;
+      --color-chip-green: #3dd588;
+      --color-chip-orange: #ff8a3d;
+      --color-chip-purple: #a78bfa;
+      --color-chip-yellow: #fbbf24;
+      --color-neo-light: #2a2c30;
+      --color-neo-dark: #000000;
+      --color-groove: #0b0c0e;
+
+      --shadow-raised:
+        inset 0 0 0 1px rgba(255, 255, 255, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.11),
+        inset 0 -1px 0 rgba(0, 0, 0, 0.3), 0 0 0 1px rgba(0, 0, 0, 0.45),
+        0 8px 16px -8px rgba(0, 0, 0, 0.6);
+      --shadow-inset: inset 0 2px 5px rgba(0, 0, 0, 0.65), inset 0 -1px 0 rgba(255, 255, 255, 0.05);
+      --shadow-accent:
+        inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -1px 0 rgba(0, 0, 0, 0.25),
+        0 0 0 1px rgba(0, 0, 0, 0.5), 0 8px 16px -8px rgba(0, 0, 0, 0.6);
+    }
+  }
+}
+
+/*
+ * Depth. Pair a shadow with its fill: `bg-card shadow-raised` for a panel or raised control,
+ * `bg-surface shadow-inset` for a well. Uniwind passes these strings to React Native's `boxShadow`,
+ * which draws the inset and multi-layer recipes on both platforms.
+ */
+@utility shadow-raised {
+  box-shadow: var(--shadow-raised);
+}
+
+@utility shadow-inset {
+  box-shadow: var(--shadow-inset);
+}
+
+/* Hairline rules between rows and cells, one device pixel wide. */
+@utility border-t-hairline {
+  border-top-width: hairlineWidth();
+}
+
+@utility border-l-hairline {
+  border-left-width: hairlineWidth();
+}

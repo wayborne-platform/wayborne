@@ -45,6 +45,8 @@ export default {
   version: "0.1.0",
   scheme: variant.scheme,
   orientation: "portrait",
+  // Follow the system appearance. Without this Android always reports light.
+  userInterfaceStyle: "automatic",
   icon: "./assets/icon.png",
   // No expo-updates yet. Every release is a full native build.
   updates: { enabled: false },
