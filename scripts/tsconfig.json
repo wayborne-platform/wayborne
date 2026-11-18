@@ -1,0 +1,10 @@
+{
+  // Node scripts are their own program, so Node's types never reach app code.
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ESNext"],
+    "types": ["node"],
+    "allowImportingTsExtensions": true
+  },
+  "include": ["**/*.ts", "../app.config.ts"]
+}
