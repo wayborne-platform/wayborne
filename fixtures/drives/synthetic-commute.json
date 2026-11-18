@@ -1,0 +1,1205 @@
+{
+  "intervalMs": 1000,
+  "samples": [
+    {
+      "speedKmh": 0,
+      "rpm": 750,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 0,
+      "rpm": 750,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 0,
+      "rpm": 750,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 0,
+      "rpm": 750,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 0,
+      "rpm": 750,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 0,
+      "rpm": 750,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 0,
+      "rpm": 750,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 0,
+      "rpm": 750,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 4,
+      "rpm": 750,
+      "throttlePercent": 35.3
+    },
+    {
+      "speedKmh": 7,
+      "rpm": 750,
+      "throttlePercent": 35.3
+    },
+    {
+      "speedKmh": 11,
+      "rpm": 1100,
+      "throttlePercent": 35.3
+    },
+    {
+      "speedKmh": 14,
+      "rpm": 1400,
+      "throttlePercent": 35.3
+    },
+    {
+      "speedKmh": 18,
+      "rpm": 1800,
+      "throttlePercent": 35.3
+    },
+    {
+      "speedKmh": 22,
+      "rpm": 1210,
+      "throttlePercent": 35.3
+    },
+    {
+      "speedKmh": 25,
+      "rpm": 1375,
+      "throttlePercent": 35.3
+    },
+    {
+      "speedKmh": 29,
+      "rpm": 1595,
+      "throttlePercent": 35.3
+    },
+    {
+      "speedKmh": 32,
+      "rpm": 1760,
+      "throttlePercent": 35.3
+    },
+    {
+      "speedKmh": 36,
+      "rpm": 1980,
+      "throttlePercent": 35.3
+    },
+    {
+      "speedKmh": 40,
+      "rpm": 2200,
+      "throttlePercent": 35.3
+    },
+    {
+      "speedKmh": 43,
+      "rpm": 1591,
+      "throttlePercent": 35.3
+    },
+    {
+      "speedKmh": 47,
+      "rpm": 1739,
+      "throttlePercent": 35.3
+    },
+    {
+      "speedKmh": 50,
+      "rpm": 1850,
+      "throttlePercent": 35.3
+    },
+    {
+      "speedKmh": 54,
+      "rpm": 1998,
+      "throttlePercent": 35.3
+    },
+    {
+      "speedKmh": 58,
+      "rpm": 2146,
+      "throttlePercent": 35.3
+    },
+    {
+      "speedKmh": 61,
+      "rpm": 2257,
+      "throttlePercent": 35.3
+    },
+    {
+      "speedKmh": 65,
+      "rpm": 2405,
+      "throttlePercent": 35.3
+    },
+    {
+      "speedKmh": 68,
+      "rpm": 1889,
+      "throttlePercent": 35.3
+    },
+    {
+      "speedKmh": 72,
+      "rpm": 2000,
+      "throttlePercent": 35.3
+    },
+    {
+      "speedKmh": 72,
+      "rpm": 2000,
+      "throttlePercent": 20
+    },
+    {
+      "speedKmh": 72,
+      "rpm": 2000,
+      "throttlePercent": 20
+    },
+    {
+      "speedKmh": 72,
+      "rpm": 2000,
+      "throttlePercent": 20
+    },
+    {
+      "speedKmh": 72,
+      "rpm": 2000,
+      "throttlePercent": 20
+    },
+    {
+      "speedKmh": 72,
+      "rpm": 2000,
+      "throttlePercent": 20
+    },
+    {
+      "speedKmh": 72,
+      "rpm": 2000,
+      "throttlePercent": 20
+    },
+    {
+      "speedKmh": 72,
+      "rpm": 2000,
+      "throttlePercent": 20
+    },
+    {
+      "speedKmh": 72,
+      "rpm": 2000,
+      "throttlePercent": 20
+    },
+    {
+      "speedKmh": 72,
+      "rpm": 2000,
+      "throttlePercent": 20
+    },
+    {
+      "speedKmh": 72,
+      "rpm": 2000,
+      "throttlePercent": 20
+    },
+    {
+      "speedKmh": 72,
+      "rpm": 2000,
+      "throttlePercent": 20
+    },
+    {
+      "speedKmh": 72,
+      "rpm": 2000,
+      "throttlePercent": 20
+    },
+    {
+      "speedKmh": 72,
+      "rpm": 2000,
+      "throttlePercent": 20
+    },
+    {
+      "speedKmh": 72,
+      "rpm": 2000,
+      "throttlePercent": 20
+    },
+    {
+      "speedKmh": 72,
+      "rpm": 2000,
+      "throttlePercent": 20
+    },
+    {
+      "speedKmh": 72,
+      "rpm": 2000,
+      "throttlePercent": 20
+    },
+    {
+      "speedKmh": 72,
+      "rpm": 2000,
+      "throttlePercent": 20
+    },
+    {
+      "speedKmh": 72,
+      "rpm": 2000,
+      "throttlePercent": 20
+    },
+    {
+      "speedKmh": 72,
+      "rpm": 2000,
+      "throttlePercent": 20
+    },
+    {
+      "speedKmh": 72,
+      "rpm": 2000,
+      "throttlePercent": 20
+    },
+    {
+      "speedKmh": 72,
+      "rpm": 2000,
+      "throttlePercent": 20
+    },
+    {
+      "speedKmh": 72,
+      "rpm": 2000,
+      "throttlePercent": 20
+    },
+    {
+      "speedKmh": 72,
+      "rpm": 2000,
+      "throttlePercent": 20
+    },
+    {
+      "speedKmh": 72,
+      "rpm": 2000,
+      "throttlePercent": 20
+    },
+    {
+      "speedKmh": 72,
+      "rpm": 2000,
+      "throttlePercent": 20
+    },
+    {
+      "speedKmh": 72,
+      "rpm": 2000,
+      "throttlePercent": 20
+    },
+    {
+      "speedKmh": 72,
+      "rpm": 2000,
+      "throttlePercent": 20
+    },
+    {
+      "speedKmh": 72,
+      "rpm": 2000,
+      "throttlePercent": 20
+    },
+    {
+      "speedKmh": 72,
+      "rpm": 2000,
+      "throttlePercent": 20
+    },
+    {
+      "speedKmh": 72,
+      "rpm": 2000,
+      "throttlePercent": 20
+    },
+    {
+      "speedKmh": 72,
+      "rpm": 2000,
+      "throttlePercent": 20
+    },
+    {
+      "speedKmh": 72,
+      "rpm": 2000,
+      "throttlePercent": 20
+    },
+    {
+      "speedKmh": 75,
+      "rpm": 2083.25,
+      "throttlePercent": 45.1
+    },
+    {
+      "speedKmh": 78,
+      "rpm": 2166.75,
+      "throttlePercent": 45.1
+    },
+    {
+      "speedKmh": 80,
+      "rpm": 2222.25,
+      "throttlePercent": 45.1
+    },
+    {
+      "speedKmh": 83,
+      "rpm": 2305.5,
+      "throttlePercent": 45.1
+    },
+    {
+      "speedKmh": 86,
+      "rpm": 2389,
+      "throttlePercent": 45.1
+    },
+    {
+      "speedKmh": 89,
+      "rpm": 2472.25,
+      "throttlePercent": 45.1
+    },
+    {
+      "speedKmh": 92,
+      "rpm": 2300,
+      "throttlePercent": 45.1
+    },
+    {
+      "speedKmh": 94,
+      "rpm": 2350,
+      "throttlePercent": 45.1
+    },
+    {
+      "speedKmh": 97,
+      "rpm": 2425,
+      "throttlePercent": 45.1
+    },
+    {
+      "speedKmh": 100,
+      "rpm": 2500,
+      "throttlePercent": 45.1
+    },
+    {
+      "speedKmh": 100,
+      "rpm": 2500,
+      "throttlePercent": 25.1
+    },
+    {
+      "speedKmh": 100,
+      "rpm": 2500,
+      "throttlePercent": 25.1
+    },
+    {
+      "speedKmh": 100,
+      "rpm": 2500,
+      "throttlePercent": 25.1
+    },
+    {
+      "speedKmh": 100,
+      "rpm": 2500,
+      "throttlePercent": 25.1
+    },
+    {
+      "speedKmh": 100,
+      "rpm": 2500,
+      "throttlePercent": 25.1
+    },
+    {
+      "speedKmh": 100,
+      "rpm": 2500,
+      "throttlePercent": 25.1
+    },
+    {
+      "speedKmh": 100,
+      "rpm": 2500,
+      "throttlePercent": 25.1
+    },
+    {
+      "speedKmh": 100,
+      "rpm": 2500,
+      "throttlePercent": 25.1
+    },
+    {
+      "speedKmh": 100,
+      "rpm": 2500,
+      "throttlePercent": 25.1
+    },
+    {
+      "speedKmh": 100,
+      "rpm": 2500,
+      "throttlePercent": 25.1
+    },
+    {
+      "speedKmh": 100,
+      "rpm": 2500,
+      "throttlePercent": 25.1
+    },
+    {
+      "speedKmh": 100,
+      "rpm": 2500,
+      "throttlePercent": 25.1
+    },
+    {
+      "speedKmh": 100,
+      "rpm": 2500,
+      "throttlePercent": 25.1
+    },
+    {
+      "speedKmh": 100,
+      "rpm": 2500,
+      "throttlePercent": 25.1
+    },
+    {
+      "speedKmh": 100,
+      "rpm": 2500,
+      "throttlePercent": 25.1
+    },
+    {
+      "speedKmh": 100,
+      "rpm": 2500,
+      "throttlePercent": 25.1
+    },
+    {
+      "speedKmh": 100,
+      "rpm": 2500,
+      "throttlePercent": 25.1
+    },
+    {
+      "speedKmh": 100,
+      "rpm": 2500,
+      "throttlePercent": 25.1
+    },
+    {
+      "speedKmh": 100,
+      "rpm": 2500,
+      "throttlePercent": 25.1
+    },
+    {
+      "speedKmh": 100,
+      "rpm": 2500,
+      "throttlePercent": 25.1
+    },
+    {
+      "speedKmh": 100,
+      "rpm": 2500,
+      "throttlePercent": 25.1
+    },
+    {
+      "speedKmh": 100,
+      "rpm": 2500,
+      "throttlePercent": 25.1
+    },
+    {
+      "speedKmh": 100,
+      "rpm": 2500,
+      "throttlePercent": 25.1
+    },
+    {
+      "speedKmh": 100,
+      "rpm": 2500,
+      "throttlePercent": 25.1
+    },
+    {
+      "speedKmh": 100,
+      "rpm": 2500,
+      "throttlePercent": 25.1
+    },
+    {
+      "speedKmh": 100,
+      "rpm": 2500,
+      "throttlePercent": 25.1
+    },
+    {
+      "speedKmh": 100,
+      "rpm": 2500,
+      "throttlePercent": 25.1
+    },
+    {
+      "speedKmh": 100,
+      "rpm": 2500,
+      "throttlePercent": 25.1
+    },
+    {
+      "speedKmh": 100,
+      "rpm": 2500,
+      "throttlePercent": 25.1
+    },
+    {
+      "speedKmh": 100,
+      "rpm": 2500,
+      "throttlePercent": 25.1
+    },
+    {
+      "speedKmh": 85,
+      "rpm": 2361,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 70,
+      "rpm": 1944.5,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 55,
+      "rpm": 2035,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 40,
+      "rpm": 2200,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 40,
+      "rpm": 2200,
+      "throttlePercent": 14.9
+    },
+    {
+      "speedKmh": 40,
+      "rpm": 2200,
+      "throttlePercent": 14.9
+    },
+    {
+      "speedKmh": 40,
+      "rpm": 2200,
+      "throttlePercent": 14.9
+    },
+    {
+      "speedKmh": 40,
+      "rpm": 2200,
+      "throttlePercent": 14.9
+    },
+    {
+      "speedKmh": 40,
+      "rpm": 2200,
+      "throttlePercent": 14.9
+    },
+    {
+      "speedKmh": 40,
+      "rpm": 2200,
+      "throttlePercent": 14.9
+    },
+    {
+      "speedKmh": 40,
+      "rpm": 2200,
+      "throttlePercent": 14.9
+    },
+    {
+      "speedKmh": 40,
+      "rpm": 2200,
+      "throttlePercent": 14.9
+    },
+    {
+      "speedKmh": 40,
+      "rpm": 2200,
+      "throttlePercent": 14.9
+    },
+    {
+      "speedKmh": 40,
+      "rpm": 2200,
+      "throttlePercent": 14.9
+    },
+    {
+      "speedKmh": 40,
+      "rpm": 2200,
+      "throttlePercent": 14.9
+    },
+    {
+      "speedKmh": 40,
+      "rpm": 2200,
+      "throttlePercent": 14.9
+    },
+    {
+      "speedKmh": 40,
+      "rpm": 2200,
+      "throttlePercent": 14.9
+    },
+    {
+      "speedKmh": 40,
+      "rpm": 2200,
+      "throttlePercent": 14.9
+    },
+    {
+      "speedKmh": 40,
+      "rpm": 2200,
+      "throttlePercent": 14.9
+    },
+    {
+      "speedKmh": 40,
+      "rpm": 2200,
+      "throttlePercent": 14.9
+    },
+    {
+      "speedKmh": 40,
+      "rpm": 2200,
+      "throttlePercent": 14.9
+    },
+    {
+      "speedKmh": 40,
+      "rpm": 2200,
+      "throttlePercent": 14.9
+    },
+    {
+      "speedKmh": 40,
+      "rpm": 2200,
+      "throttlePercent": 14.9
+    },
+    {
+      "speedKmh": 40,
+      "rpm": 2200,
+      "throttlePercent": 14.9
+    },
+    {
+      "speedKmh": 40,
+      "rpm": 2200,
+      "throttlePercent": 14.9
+    },
+    {
+      "speedKmh": 40,
+      "rpm": 2200,
+      "throttlePercent": 14.9
+    },
+    {
+      "speedKmh": 40,
+      "rpm": 2200,
+      "throttlePercent": 14.9
+    },
+    {
+      "speedKmh": 40,
+      "rpm": 2200,
+      "throttlePercent": 14.9
+    },
+    {
+      "speedKmh": 40,
+      "rpm": 2200,
+      "throttlePercent": 14.9
+    },
+    {
+      "speedKmh": 40,
+      "rpm": 2200,
+      "throttlePercent": 14.9
+    },
+    {
+      "speedKmh": 40,
+      "rpm": 2200,
+      "throttlePercent": 14.9
+    },
+    {
+      "speedKmh": 40,
+      "rpm": 2200,
+      "throttlePercent": 14.9
+    },
+    {
+      "speedKmh": 40,
+      "rpm": 2200,
+      "throttlePercent": 14.9
+    },
+    {
+      "speedKmh": 40,
+      "rpm": 2200,
+      "throttlePercent": 14.9
+    },
+    {
+      "speedKmh": 40,
+      "rpm": 2200,
+      "throttlePercent": 14.9
+    },
+    {
+      "speedKmh": 40,
+      "rpm": 2200,
+      "throttlePercent": 14.9
+    },
+    {
+      "speedKmh": 40,
+      "rpm": 2200,
+      "throttlePercent": 14.9
+    },
+    {
+      "speedKmh": 40,
+      "rpm": 2200,
+      "throttlePercent": 14.9
+    },
+    {
+      "speedKmh": 40,
+      "rpm": 2200,
+      "throttlePercent": 14.9
+    },
+    {
+      "speedKmh": 40,
+      "rpm": 2200,
+      "throttlePercent": 14.9
+    },
+    {
+      "speedKmh": 53,
+      "rpm": 1961,
+      "throttlePercent": 90.2
+    },
+    {
+      "speedKmh": 67,
+      "rpm": 1861,
+      "throttlePercent": 90.2
+    },
+    {
+      "speedKmh": 80,
+      "rpm": 2222.25,
+      "throttlePercent": 90.2
+    },
+    {
+      "speedKmh": 87,
+      "rpm": 2416.75,
+      "throttlePercent": 62.7
+    },
+    {
+      "speedKmh": 95,
+      "rpm": 2375,
+      "throttlePercent": 62.7
+    },
+    {
+      "speedKmh": 102,
+      "rpm": 2550,
+      "throttlePercent": 62.7
+    },
+    {
+      "speedKmh": 110,
+      "rpm": 2750,
+      "throttlePercent": 62.7
+    },
+    {
+      "speedKmh": 117,
+      "rpm": 2925,
+      "throttlePercent": 62.7
+    },
+    {
+      "speedKmh": 125,
+      "rpm": 3125,
+      "throttlePercent": 62.7
+    },
+    {
+      "speedKmh": 132,
+      "rpm": 3300,
+      "throttlePercent": 62.7
+    },
+    {
+      "speedKmh": 132,
+      "rpm": 3300,
+      "throttlePercent": 31.4
+    },
+    {
+      "speedKmh": 132,
+      "rpm": 3300,
+      "throttlePercent": 31.4
+    },
+    {
+      "speedKmh": 132,
+      "rpm": 3300,
+      "throttlePercent": 31.4
+    },
+    {
+      "speedKmh": 132,
+      "rpm": 3300,
+      "throttlePercent": 31.4
+    },
+    {
+      "speedKmh": 132,
+      "rpm": 3300,
+      "throttlePercent": 31.4
+    },
+    {
+      "speedKmh": 132,
+      "rpm": 3300,
+      "throttlePercent": 31.4
+    },
+    {
+      "speedKmh": 132,
+      "rpm": 3300,
+      "throttlePercent": 31.4
+    },
+    {
+      "speedKmh": 132,
+      "rpm": 3300,
+      "throttlePercent": 31.4
+    },
+    {
+      "speedKmh": 132,
+      "rpm": 3300,
+      "throttlePercent": 31.4
+    },
+    {
+      "speedKmh": 132,
+      "rpm": 3300,
+      "throttlePercent": 31.4
+    },
+    {
+      "speedKmh": 132,
+      "rpm": 3300,
+      "throttlePercent": 31.4
+    },
+    {
+      "speedKmh": 132,
+      "rpm": 3300,
+      "throttlePercent": 31.4
+    },
+    {
+      "speedKmh": 132,
+      "rpm": 3300,
+      "throttlePercent": 31.4
+    },
+    {
+      "speedKmh": 132,
+      "rpm": 3300,
+      "throttlePercent": 31.4
+    },
+    {
+      "speedKmh": 132,
+      "rpm": 3300,
+      "throttlePercent": 31.4
+    },
+    {
+      "speedKmh": 132,
+      "rpm": 3300,
+      "throttlePercent": 31.4
+    },
+    {
+      "speedKmh": 132,
+      "rpm": 3300,
+      "throttlePercent": 31.4
+    },
+    {
+      "speedKmh": 132,
+      "rpm": 3300,
+      "throttlePercent": 31.4
+    },
+    {
+      "speedKmh": 132,
+      "rpm": 3300,
+      "throttlePercent": 31.4
+    },
+    {
+      "speedKmh": 132,
+      "rpm": 3300,
+      "throttlePercent": 31.4
+    },
+    {
+      "speedKmh": 132,
+      "rpm": 3300,
+      "throttlePercent": 31.4
+    },
+    {
+      "speedKmh": 132,
+      "rpm": 3300,
+      "throttlePercent": 31.4
+    },
+    {
+      "speedKmh": 132,
+      "rpm": 3300,
+      "throttlePercent": 31.4
+    },
+    {
+      "speedKmh": 132,
+      "rpm": 3300,
+      "throttlePercent": 31.4
+    },
+    {
+      "speedKmh": 132,
+      "rpm": 3300,
+      "throttlePercent": 31.4
+    },
+    {
+      "speedKmh": 132,
+      "rpm": 3300,
+      "throttlePercent": 31.4
+    },
+    {
+      "speedKmh": 132,
+      "rpm": 3300,
+      "throttlePercent": 31.4
+    },
+    {
+      "speedKmh": 132,
+      "rpm": 3300,
+      "throttlePercent": 31.4
+    },
+    {
+      "speedKmh": 132,
+      "rpm": 3300,
+      "throttlePercent": 31.4
+    },
+    {
+      "speedKmh": 132,
+      "rpm": 3300,
+      "throttlePercent": 31.4
+    },
+    {
+      "speedKmh": 132,
+      "rpm": 3300,
+      "throttlePercent": 31.4
+    },
+    {
+      "speedKmh": 132,
+      "rpm": 3300,
+      "throttlePercent": 31.4
+    },
+    {
+      "speedKmh": 132,
+      "rpm": 3300,
+      "throttlePercent": 31.4
+    },
+    {
+      "speedKmh": 132,
+      "rpm": 3300,
+      "throttlePercent": 31.4
+    },
+    {
+      "speedKmh": 132,
+      "rpm": 3300,
+      "throttlePercent": 31.4
+    },
+    {
+      "speedKmh": 127,
+      "rpm": 3175,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 121,
+      "rpm": 3025,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 116,
+      "rpm": 2900,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 111,
+      "rpm": 2775,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 106,
+      "rpm": 2650,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 100,
+      "rpm": 2500,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 95,
+      "rpm": 2375,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 90,
+      "rpm": 2500,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 84,
+      "rpm": 2333.25,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 79,
+      "rpm": 2194.5,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 74,
+      "rpm": 2055.5,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 69,
+      "rpm": 1916.75,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 63,
+      "rpm": 2331,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 58,
+      "rpm": 2146,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 53,
+      "rpm": 1961,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 48,
+      "rpm": 1776,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 42,
+      "rpm": 1554,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 37,
+      "rpm": 2035,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 32,
+      "rpm": 1760,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 26,
+      "rpm": 1430,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 21,
+      "rpm": 1155,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 16,
+      "rpm": 1600,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 11,
+      "rpm": 1100,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 5,
+      "rpm": 750,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 0,
+      "rpm": 750,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 0,
+      "rpm": 750,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 0,
+      "rpm": 750,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 0,
+      "rpm": 750,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 0,
+      "rpm": 750,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 0,
+      "rpm": 750,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 0,
+      "rpm": 750,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 0,
+      "rpm": 750,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 0,
+      "rpm": 750,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 0,
+      "rpm": 750,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 0,
+      "rpm": 750,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 0,
+      "rpm": 750,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 0,
+      "rpm": 750,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 0,
+      "rpm": 750,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 0,
+      "rpm": 750,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 0,
+      "rpm": 750,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 0,
+      "rpm": 750,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 0,
+      "rpm": 750,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 0,
+      "rpm": 750,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 0,
+      "rpm": 750,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 0,
+      "rpm": 750,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 0,
+      "rpm": 750,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 0,
+      "rpm": 750,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 0,
+      "rpm": 750,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 0,
+      "rpm": 750,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 0,
+      "rpm": 750,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 0,
+      "rpm": 750,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 0,
+      "rpm": 750,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 0,
+      "rpm": 750,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 0,
+      "rpm": 750,
+      "throttlePercent": 0
+    },
+    {
+      "speedKmh": 0,
+      "rpm": 750,
+      "throttlePercent": 0
+    }
+  ]
+}

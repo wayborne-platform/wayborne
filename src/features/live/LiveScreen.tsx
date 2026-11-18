@@ -1,63 +1,194 @@
 import { Text, View } from "react-native";
-import { Icon } from "@/ui/Icon";
+import {
+  type AdapterState,
+  type CommandError,
+  type Reading,
+  speedInMph,
+  useAdapterState,
+} from "@/features/adapter";
+import { ReadoutGrid } from "@/ui/ReadoutGrid";
 import { Screen, ScreenTitle } from "@/ui/Screen";
 import { SectionHeading } from "@/ui/SectionHeading";
+import { StatusPanel } from "@/ui/StatusPanel";
+import { SpeedChart } from "./SpeedChart";
 
 const setupSteps = ["Plug the WiCAN into the OBD-II port.", "Turn the ignition on."] as const;
 
 /**
- * The Live tab with no adapter: the Disconnected panel and the steps to get set up.
- * Rendered by the `app/live.tsx` route.
+ * The Live tab. It shows the adapter session from the store and never talks to the adapter:
+ * the connection panel in every state, the setup steps while disconnected, and the readouts and
+ * speed chart while readings arrive. Rendered by the `app/live.tsx` route.
  */
 export function LiveScreen() {
+  const state = useAdapterState((adapter) => adapter);
   return (
     <Screen testID="live-screen">
       <View className="mb-4 pt-2">
         <ScreenTitle testID="live-title">Live</ScreenTitle>
       </View>
-      <View
-        testID="live-connection"
-        accessible
-        accessibilityLabel="Disconnected. Pair a WiCAN adapter to start live data and trip logging."
-        className="w-full flex-row items-start gap-3.5 rounded-panel-lg bg-card p-panel shadow-raised"
-      >
-        <View className="size-11 items-center justify-center rounded-full bg-card shadow-raised">
-          <Icon name="bluetooth-off" className="text-icon-md text-text-secondary" />
-        </View>
-        <View className="min-w-0 flex-1">
-          <Text
-            testID="live-connection-title"
-            className="mb-0.5 text-headline font-semibold text-text"
-          >
-            Disconnected
-          </Text>
-          <Text className="text-body text-text-secondary">
-            Pair a WiCAN adapter to start live data and trip logging.
-          </Text>
-        </View>
-      </View>
-      <View testID="live-setup" className="mt-section">
-        <SectionHeading
-          testID="live-setup-heading"
-          title="Get set up"
-          subtitle="Live speed, RPM, and trip logging start once the adapter connects."
-          className="mb-3"
-        />
-        {setupSteps.map((step, index) => (
-          <View
-            key={step}
-            testID={`live-setup-step-${index + 1}`}
-            accessible
-            accessibilityLabel={`Step ${index + 1}. ${step}`}
-            className={`min-h-14 flex-row items-center gap-3.5 border-border py-2.5 ${index > 0 ? "border-t-hairline" : ""}`}
-          >
-            <View className="size-8 items-center justify-center rounded-full bg-surface shadow-inset">
-              <Text className="text-body font-bold tabular-nums text-text">{index + 1}</Text>
+      <ConnectionPanel state={state} />
+      {state.status === "disconnected" ? <SetupSteps /> : null}
+      {state.status === "ready" ? (
+        <>
+          <Readouts reading={state.reading} />
+          <View testID="live-speed" className="mt-section">
+            <SectionHeading
+              testID="live-speed-heading"
+              title="Speed"
+              subtitle="Vehicle speed over the last 30 seconds"
+              className="mb-3"
+            />
+            <View className="w-full items-center rounded-panel-lg bg-card px-2 py-panel shadow-raised">
+              <SpeedChart testID="live-speed-chart" speeds={state.speedHistory.map(speedInMph)} />
             </View>
-            <Text className="flex-1 text-row text-text">{step}</Text>
           </View>
-        ))}
-      </View>
+        </>
+      ) : null}
     </Screen>
+  );
+}
+
+/** "Last update: 4:05:09 PM", the legacy panel's time of the newest reading. */
+function lastUpdate(reading: Reading) {
+  const time = new Date(reading.receivedAt).toLocaleTimeString([], {
+    hour: "numeric",
+    minute: "2-digit",
+    second: "2-digit",
+  });
+  return `Last update: ${time}`;
+}
+
+/** The legacy app's wording for a failed command, shown after "Last error: ". */
+function describeError(error: CommandError) {
+  switch (error.kind) {
+    case "timeout":
+      return `WiCAN timed out after ${error.command}`;
+    case "refused":
+      return `WiCAN rejected ${error.command}`;
+    case "adapter-error":
+      return `WiCAN returned ${error.message}`;
+    case "malformed":
+      return `WiCAN returned a short PID ${error.command.slice(2)} response`;
+    case "closed":
+      return "WiCAN telemetry channel failed";
+  }
+}
+
+/** The connection panel for each adapter state, with the legacy app's icons and copy. */
+function ConnectionPanel({ state }: { state: AdapterState }) {
+  const testID = "live-connection";
+  switch (state.status) {
+    case "disconnected":
+      return (
+        <StatusPanel
+          testID={testID}
+          icon="bluetooth-off"
+          tone="neutral"
+          title="Disconnected"
+          message="Pair a WiCAN adapter to start live data and trip logging."
+        />
+      );
+    case "connecting":
+    case "initialising":
+      return (
+        <StatusPanel
+          testID={testID}
+          icon="bluetooth-connect"
+          tone="primary"
+          title="Connecting to OBD data"
+          message={`Pairing with ${state.adapter} and checking the vehicle protocol.`}
+        />
+      );
+    case "ready":
+      return (
+        <StatusPanel
+          testID={testID}
+          icon="car-connected"
+          tone="success"
+          title="Connected"
+          message={`Receiving live OBD data from ${state.adapter}. ${lastUpdate(state.reading)}.`}
+        />
+      );
+    case "lost":
+      return state.problem.reason === "adapter_unreachable" ? (
+        <StatusPanel
+          testID={testID}
+          icon="bluetooth"
+          tone="neutral"
+          title={`Waiting for ${state.adapter}`}
+          message="Wayborne connects automatically when the adapter is powered on. Start the vehicle to begin."
+        />
+      ) : (
+        <StatusPanel
+          testID={testID}
+          icon="alert-circle-outline"
+          tone="error"
+          title="Adapter connected, no OBD data"
+          message={`Wayborne can see ${state.adapter}, but the vehicle is not returning live data. Keep the ignition on, then retry.`}
+          error={`Last error: ${describeError(state.problem.error)}`}
+        />
+      );
+  }
+}
+
+/** Speed, RPM, throttle and the speed limit cell, which shows "--" until location exists. */
+function Readouts({ reading }: { reading: Reading }) {
+  return (
+    <ReadoutGrid
+      testID="live-readout"
+      className="mt-4"
+      readouts={[
+        {
+          id: "speed",
+          label: "Speed",
+          value: `${Math.round(speedInMph(reading.speed))}`,
+          unit: "mph",
+          spokenUnit: "miles per hour",
+        },
+        {
+          id: "rpm",
+          label: "RPM",
+          value: `${Math.round(reading.rpm)}`,
+          unit: null,
+          spokenUnit: null,
+        },
+        {
+          id: "throttle",
+          label: "Throttle",
+          value: reading.throttlePercent.toFixed(1),
+          unit: "%",
+          spokenUnit: "percent",
+        },
+        { id: "limit", label: "Speed limit", value: "--", unit: null, spokenUnit: null },
+      ]}
+    />
+  );
+}
+
+/** The steps to get the adapter talking, shown only while nothing is connected. */
+function SetupSteps() {
+  return (
+    <View testID="live-setup" className="mt-section">
+      <SectionHeading
+        testID="live-setup-heading"
+        title="Get set up"
+        subtitle="Live speed, RPM, and trip logging start once the adapter connects."
+        className="mb-3"
+      />
+      {setupSteps.map((step, index) => (
+        <View
+          key={step}
+          testID={`live-setup-step-${index + 1}`}
+          accessible
+          accessibilityLabel={`Step ${index + 1}. ${step}`}
+          className={`min-h-14 flex-row items-center gap-3.5 border-border py-2.5 ${index > 0 ? "border-t-hairline" : ""}`}
+        >
+          <View className="size-8 items-center justify-center rounded-full bg-surface shadow-inset">
+            <Text className="text-body font-bold tabular-nums text-text">{index + 1}</Text>
+          </View>
+          <Text className="flex-1 text-row text-text">{step}</Text>
+        </View>
+      ))}
+    </View>
   );
 }

@@ -1,0 +1,21 @@
+import type { DriveOrigin, DriveTimeline } from "./drive";
+import syntheticCommute from "./synthetic-commute.json";
+
+/**
+ * The manifest: every committed drive, by the name a dev link selects it with
+ * (`drive=<name>`), with where it came from.
+ */
+export const drives = {
+  "synthetic-commute": {
+    origin: {
+      kind: "synthetic",
+      madeWith: "node scripts/make-synthetic-drive.ts",
+      notes:
+        "Four minutes from a speed plan and a gear model, not a real car. Plateau A (28 to 60 s): 72 km/h, 2000 rpm, 20.0% throttle. Plateau B (70 to 100 s): 100 km/h, 2500 rpm, 25.1%. Then a hard brake at 100 s, a hard acceleration at 140 s, over 80 mph from 150 to 185 s, and a stop.",
+    },
+    timeline: syntheticCommute,
+  },
+} as const satisfies Record<string, { origin: DriveOrigin; timeline: DriveTimeline }>;
+
+/** A drive's name in the manifest. */
+export type DriveName = keyof typeof drives;
