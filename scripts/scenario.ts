@@ -32,6 +32,17 @@ export type Driver = {
    * A run that calls it leaves the device in light appearance when it ends.
    */
   setAppearance(mode: Appearance): Promise<void>;
+  /** Opens a deep link in the app, such as a dev scenario link. */
+  openLink(url: string): Promise<void>;
+  /**
+   * Waits until the element's text (its accessibility label) equals `text`, or matches it when it
+   * is a pattern. Fails the step after `timeoutMs` with the last text seen.
+   */
+  waitForText(id: string, text: string | RegExp, timeoutMs?: number): Promise<void>;
+  /** Fails the step unless the element's text equals `text`, or matches it, right now. */
+  expectText(id: string, text: string | RegExp): Promise<void>;
+  /** Lets `ms` pass with the app untouched, for behaviour that needs time to pass, such as a drive. */
+  idle(ms: number): Promise<void>;
 };
 
 /** The system appearances a scenario can put the device in. */
@@ -196,9 +207,27 @@ function agentDevice(command: string) {
 }
 type AgentDevice = ReturnType<typeof agentDevice>;
 
-/** The driver a scenario's steps receive. Selectors are always testIDs. `onAppearance` runs before each appearance change. */
-function makeDriver(device: AgentDevice, onAppearance: () => void): Driver {
+/** Whether an element's text satisfies an expectation: equal to a string, or matching a pattern. */
+function textMatches(actual: string, expected: string | RegExp) {
+  return typeof expected === "string" ? actual === expected : expected.test(actual);
+}
+
+/**
+ * The driver a scenario's steps receive. Selectors are always testIDs. `appId` is the app links
+ * open in. `onAppearance` runs before each appearance change.
+ */
+function makeDriver(device: AgentDevice, appId: string, onAppearance: () => void): Driver {
   const selector = (id: string) => `id=${JSON.stringify(id)}`;
+  /** The element's text now, or null when it is not on screen. */
+  const textOf = async (id: string) => {
+    try {
+      const text = at(await device(["get", "text", selector(id)]), "text");
+      return typeof text === "string" ? text : null;
+    } catch (error) {
+      if (error instanceof CouldNotRun) throw error;
+      return null;
+    }
+  };
   return {
     async setAppearance(mode) {
       onAppearance();
@@ -214,6 +243,31 @@ function makeDriver(device: AgentDevice, onAppearance: () => void): Driver {
     },
     async expectVisible(id) {
       await device(["is", "visible", selector(id)]);
+    },
+    async openLink(url) {
+      await device(["open", appId, url]);
+    },
+    async waitForText(id, text, timeoutMs = 10_000) {
+      const deadline = Date.now() + timeoutMs;
+      let last = await textOf(id);
+      while (last === null || !textMatches(last, text)) {
+        if (Date.now() > deadline)
+          throw new Error(
+            `${id} did not show ${String(text)} within ${timeoutMs / 1000}s. Last seen: ${last === null ? "not on screen" : JSON.stringify(last)}.`,
+          );
+        await sleep(250);
+        last = await textOf(id);
+      }
+    },
+    async expectText(id, text) {
+      const actual = await textOf(id);
+      if (actual === null || !textMatches(actual, text))
+        throw new Error(
+          `${id} should show ${String(text)} but shows ${actual === null ? "nothing (not on screen)" : JSON.stringify(actual)}.`,
+        );
+    },
+    async idle(ms) {
+      await sleep(ms);
     },
   };
 }
@@ -528,7 +582,7 @@ async function main(): Promise<Report> {
     progress("warming the bundle");
     await warmBundle(port);
 
-    const driver = makeDriver(bound, () => {
+    const driver = makeDriver(bound, app.appId, () => {
       appearanceChanged = true;
     });
     const steps = [
