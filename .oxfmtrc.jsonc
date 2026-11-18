@@ -1,0 +1,5 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  // Uniwind writes this file on every Metro start in its own style.
+  "ignorePatterns": ["uniwind-types.d.ts"],
+}
