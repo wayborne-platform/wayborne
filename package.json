@@ -7,6 +7,7 @@
     "start": "expo start",
     "dev:client": "APP_VARIANT=development expo start --dev-client --scheme wayborne-redo-dev --localhost --port 8091",
     "mobile:install": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/mobile-install.ts",
+    "scenario": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/scenario.ts",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
     "lint": "oxlint --type-aware --deny-warnings",

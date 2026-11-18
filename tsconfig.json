@@ -10,6 +10,6 @@
     }
   },
   "include": ["**/*.ts", "**/*.tsx", ".expo/types/**/*.ts", "expo-env.d.ts"],
-  // Node scripts have their own program in scripts/tsconfig.json.
-  "exclude": ["node_modules", "android", "ios", "scripts"]
+  // Node scripts and the scenarios they run have their own program in scripts/tsconfig.json.
+  "exclude": ["node_modules", "android", "ios", "scripts", "scenarios"]
 }
