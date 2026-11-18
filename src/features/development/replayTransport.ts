@@ -19,7 +19,7 @@ export type Replay = {
 
 /** BLE connection interval 0x20 x 1.25 ms (ble.c:158). Writes and notifications move once per interval. */
 const connectionIntervalMs = 40;
-/** The ELM327 waits ATST 0x32 x 4.096 ms after the last CAN frame before the prompt (elm327.c:107, :842). */
+/** The ELM327 waits ATST 0x32 x 4.096 ms after the last CAN frame before the prompt (elm327.c:110, :842). */
 const canTimeoutMs = 205;
 /** How long the ECU takes to answer a request on the bus. */
 const ecuReplyMs = 10;
@@ -27,12 +27,12 @@ const ecuReplyMs = 10;
 const notificationBytes = 20;
 /** The simulated connect and service discovery. */
 const connectMs = 300;
-/** The banner ATZ prints (elm327.c:59, :275). */
+/** The banner ATZ prints (elm327.c:59, :287). */
 const banner = "ELM327 v1.3a";
-/** The car's protocol: CAN 11-bit 500 kbaud, the firmware default (elm327.c:104). */
+/** The car's protocol: CAN 11-bit 500 kbaud, the firmware default (elm327.c:107). */
 const vehicleProtocol = "6";
 
-/** Display settings the AT commands change. ATZ restores them (elm327.c:117-123). */
+/** Display settings the AT commands change. ATZ restores them (elm327.c:119-124). */
 function defaultDisplay() {
   return { linefeed: true, spaces: true, headers: false };
 }
