@@ -1,0 +1,59 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["eslint", "typescript", "unicorn", "oxc", "react"],
+  "categories": {
+    "correctness": "error"
+  },
+  // Lint does not read these generated or untracked folders.
+  "ignorePatterns": ["docs/**", "android/**", "ios/**", ".expo/**", "dist/**"],
+  "rules": {
+    "typescript/no-explicit-any": "error",
+    // "never" still allows `as const`.
+    "typescript/consistent-type-assertions": ["error", { "assertionStyle": "never" }],
+    "typescript/no-non-null-assertion": "error",
+    // Needs type information. `pnpm lint` runs oxlint with --type-aware.
+    "typescript/switch-exhaustiveness-check": "error",
+    "eslint/no-restricted-imports": [
+      "error",
+      {
+        "patterns": [
+          {
+            "group": ["@/features/*/*"],
+            "message": "Import a feature through its entry file, for example `@/features/trips`."
+          }
+        ]
+      }
+    ]
+  },
+  "overrides": [
+    {
+      // Options replace the root no-restricted-imports options here, so the feature pattern repeats.
+      "files": ["app/**", "src/features/**"],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "react",
+                "importNames": ["useEffect", "useLayoutEffect"],
+                "message": "Effects are not allowed in app/ or src/features/. Move this logic into a store, or into a hook under src/lib/ (effects are allowed there), and call that from the screen."
+              },
+              {
+                "name": "react",
+                "importNames": ["default"],
+                "message": "Import React APIs by name, for example `import { useState } from \"react\"`. `React.useEffect` through the default import would skip the effect ban."
+              }
+            ],
+            "patterns": [
+              {
+                "group": ["@/features/*/*"],
+                "message": "Import a feature through its entry file, for example `@/features/trips`."
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -5,7 +5,11 @@
   "main": "expo-router/entry",
   "scripts": {
     "start": "expo start",
-    "typecheck": "expo customize tsconfig.json && tsc --noEmit"
+    "format": "oxfmt",
+    "format:check": "oxfmt --check",
+    "lint": "oxlint --type-aware --deny-warnings",
+    "typecheck": "expo customize tsconfig.json && tsc --noEmit",
+    "check": "pnpm format:check && pnpm lint && pnpm typecheck && knip"
   },
   "dependencies": {
     "@expo/log-box": "^58.0.15",
@@ -24,6 +28,10 @@
   },
   "devDependencies": {
     "@types/react": "~19.3.0",
+    "knip": "6.45.1",
+    "oxfmt": "0.79.0",
+    "oxlint": "1.94.0",
+    "oxlint-tsgolint": "7.0.2007",
     "typescript": "7.0.2"
   },
   "packageManager": "pnpm@12.21.0",
