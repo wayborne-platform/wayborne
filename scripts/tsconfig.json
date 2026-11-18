@@ -6,5 +6,7 @@
     "types": ["node"],
     "allowImportingTsExtensions": true
   },
-  "include": ["**/*.ts", "../app.config.ts"]
+  "include": ["**/*.ts", "../app.config.ts"],
+  // The root exclude lists scripts, and an inherited exclude would drop this whole program.
+  "exclude": []
 }

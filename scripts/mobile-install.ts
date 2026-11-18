@@ -61,7 +61,8 @@ let logFd: number | undefined;
 /** Appends to the run's log file, creating it on first use. */
 function log(text: string | Buffer) {
   logFd ??= openSync(logPath, "a");
-  writeSync(logFd, text);
+  if (typeof text === "string") writeSync(logFd, text);
+  else writeSync(logFd, text);
 }
 
 /** Runs a program with output going to the log. Resolves with stdout; rejects with the output tail on a non-zero exit. */
@@ -340,10 +341,11 @@ const result = await main().catch((error: unknown): Result => ({
   reason: error instanceof Error ? error.message : String(error),
 }));
 if (logFd !== undefined) closeSync(logFd);
+const { state, ...details } = result;
 console.log(
   JSON.stringify({
-    state: result.state,
-    ...result,
+    state,
+    ...details,
     log: logPath,
     durationMs: Date.now() - startedAt,
   }),
