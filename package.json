@@ -5,10 +5,11 @@
   "main": "expo-router/entry",
   "scripts": {
     "start": "expo start",
+    "mobile:install": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/mobile-install.ts",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
     "lint": "oxlint --type-aware --deny-warnings",
-    "typecheck": "expo customize tsconfig.json && tsc --noEmit",
+    "typecheck": "expo customize tsconfig.json && tsc --noEmit && tsc --noEmit -p scripts",
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && knip"
   },
   "dependencies": {
