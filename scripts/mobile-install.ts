@@ -59,10 +59,9 @@ type InstallRecord = { fingerprint: string; installedHash: string };
 
 let logFd: number | undefined;
 /** Appends to the run's log file, creating it on first use. */
-function log(text: string | Buffer) {
+function log(text: string) {
   logFd ??= openSync(logPath, "a");
-  if (typeof text === "string") writeSync(logFd, text);
-  else writeSync(logFd, text);
+  writeSync(logFd, text);
 }
 
 /** Runs a program with output going to the log. Resolves with stdout; rejects with the output tail on a non-zero exit. */
@@ -81,9 +80,10 @@ function run(
     let stdout = "";
     let tail = "";
     const collect = (chunk: Buffer, isStdout: boolean) => {
-      log(chunk);
-      if (isStdout) stdout += chunk.toString();
-      tail = (tail + chunk.toString()).slice(-3000);
+      const text = chunk.toString();
+      log(text);
+      if (isStdout) stdout += text;
+      tail = (tail + text).slice(-3000);
     };
     child.stdout.on("data", (chunk: Buffer) => collect(chunk, true));
     child.stderr.on("data", (chunk: Buffer) => collect(chunk, false));
@@ -226,13 +226,9 @@ function parseRecord(text: string): InstallRecord | null {
   return null;
 }
 
-/** Native fingerprint of the development variant for Android. Generated native folders stay out of the hash. */
+/** Native fingerprint of the development variant for Android. What it hashes is set in fingerprint.config.js. */
 async function fingerprint() {
-  const { hash } = await createFingerprintAsync(repo, {
-    platforms: ["android"],
-    ignorePaths: ["android/**", "ios/**"],
-    silent: true,
-  });
+  const { hash } = await createFingerprintAsync(repo, { platforms: ["android"], silent: true });
   return hash;
 }
 
