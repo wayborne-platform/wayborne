@@ -45,6 +45,9 @@
   --color-neo-light: currentColor;
   --color-neo-dark: currentColor;
   --color-groove: currentColor;
+  --color-error-text: currentColor;
+  --color-chart-line: currentColor;
+  --color-chart-grid: currentColor;
 
   --shadow-*: initial;
   --inset-shadow-*: initial;
@@ -67,6 +70,8 @@
   --spacing-dial: 196px;
   --spacing-dial-groove: 176px;
   --spacing-dial-puck: 142px;
+  /* Live speed chart height. */
+  --spacing-chart: 220px;
 
   /* Type roles (size / line height / weight). Weight on a role is its default; `font-*` overrides it. */
   --text-title: 34px;
@@ -89,6 +94,7 @@
   --text-message--line-height: 22px;
   --text-caption: 13px;
   --text-caption--line-height: 18px;
+  --text-micro: 11px;
   --text-tab: 10px;
 
   /* Icon glyph sizes. Icons are font glyphs, so these are `text-*` sizes too. */
@@ -139,6 +145,11 @@
       --color-neo-dark: #1c2740;
       /* Score dial groove, a step darker than `surface` so the empty track still reads. */
       --color-groove: #d6dbe3;
+      /* Error as text on a card: legacy readableTextColor(error, card), mixed toward black to 4.5:1. */
+      --color-error-text: #c33d41;
+      /* Live speed chart trace and grid lines (legacy LiveSpeedChart). */
+      --color-chart-line: #1e58d8;
+      --color-chart-grid: rgba(0, 0, 0, 0.1);
 
       /* Raised: top highlight, bottom shade, faint ring, short drop, pale lift up-left. */
       --shadow-raised:
@@ -179,6 +190,9 @@
       --color-neo-light: #2a2c30;
       --color-neo-dark: #000000;
       --color-groove: #0b0c0e;
+      --color-error-text: #ff6369;
+      --color-chart-line: #eeeff2;
+      --color-chart-grid: rgba(255, 255, 255, 0.1);
 
       --shadow-raised:
         inset 0 0 0 1px rgba(255, 255, 255, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.11),
