@@ -1,6 +1,8 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["eslint", "typescript", "unicorn", "oxc", "react"],
+  // Local rule that keeps raw colours and sizes out of app code. See the file for what it reports.
+  "jsPlugins": ["./scripts/oxlint-tokens.mjs"],
   "categories": {
     "correctness": "error"
   },
@@ -26,6 +28,13 @@
     ]
   },
   "overrides": [
+    {
+      // Styles in app code come from the tokens in src/ui/tokens.css.
+      "files": ["app/**", "src/**"],
+      "rules": {
+        "tokens/no-raw-style-values": "error"
+      }
+    },
     {
       // Options replace the root no-restricted-imports options here, so the feature pattern repeats.
       "files": ["app/**", "src/features/**"],
