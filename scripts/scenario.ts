@@ -27,6 +27,8 @@ export type Driver = {
   press(id: string): Promise<void>;
   /** Fails the step unless the element with this testID is visible right now. */
   expectVisible(id: string): Promise<void>;
+  /** Fails the step unless no element with this testID is on screen, such as a second trip row. */
+  expectAbsent(id: string): Promise<void>;
   /**
    * Switches the device to light or dark appearance and gives the app a moment to redraw.
    * A run that calls it leaves the device in light appearance when it ends.
@@ -41,6 +43,13 @@ export type Driver = {
   waitForText(id: string, text: string | RegExp, timeoutMs?: number): Promise<void>;
   /** Fails the step unless the element's text equals `text`, or matches it, right now. */
   expectText(id: string, text: string | RegExp): Promise<void>;
+  /** The element's text (its accessibility label) now. Fails the step when it is not on screen. */
+  readText(id: string): Promise<string>;
+  /**
+   * Kills the app and opens it again through the launch link, as a driver whose phone closed the
+   * app would, then waits for the element with this testID. App data stays.
+   */
+  relaunch(waitForId: string): Promise<void>;
   /** Lets `ms` pass with the app untouched, for behaviour that needs time to pass, such as a drive. */
   idle(ms: number): Promise<void>;
 };
@@ -213,10 +222,14 @@ function textMatches(actual: string, expected: string | RegExp) {
 }
 
 /**
- * The driver a scenario's steps receive. Selectors are always testIDs. `appId` is the app links
- * open in. `onAppearance` runs before each appearance change.
+ * The driver a scenario's steps receive. Selectors are always testIDs. `app` is the app links
+ * open in and the link it launches with. `onAppearance` runs before each appearance change.
  */
-function makeDriver(device: AgentDevice, appId: string, onAppearance: () => void): Driver {
+function makeDriver(
+  device: AgentDevice,
+  app: { appId: string; launchUrl: string },
+  onAppearance: () => void,
+): Driver {
   const selector = (id: string) => `id=${JSON.stringify(id)}`;
   /** The element's text now, or null when it is not on screen. */
   const textOf = async (id: string) => {
@@ -244,8 +257,20 @@ function makeDriver(device: AgentDevice, appId: string, onAppearance: () => void
     async expectVisible(id) {
       await device(["is", "visible", selector(id)]);
     },
+    async expectAbsent(id) {
+      await device(["is", "absent", selector(id)]);
+    },
     async openLink(url) {
-      await device(["open", appId, url]);
+      await device(["open", app.appId, url]);
+    },
+    async readText(id) {
+      const text = await textOf(id);
+      if (text === null) throw new Error(`${id} is not on screen, so it has no text to read.`);
+      return text;
+    },
+    async relaunch(waitForId) {
+      await device(["open", app.appId, app.launchUrl, "--relaunch"], 180_000);
+      await this.waitFor(waitForId, 60_000);
     },
     async waitForText(id, text, timeoutMs = 10_000) {
       const deadline = Date.now() + timeoutMs;
@@ -468,7 +493,8 @@ async function captureEvidence(command: string, device: AgentDevice, base: strin
 }
 
 /**
- * Opens the app through the launch link, starts the recording, and waits for the first screen.
+ * Clears the app's data, so every run starts as a fresh install would, then opens the app through
+ * the launch link, starts the recording, and waits for the first screen.
  * When the first screen never comes, the screen decides: nothing from the app, or a dev-client load
  * error, means the bundle never ran (could not run); anything else is the app's own behaviour (failed).
  */
@@ -479,6 +505,7 @@ async function openApp(
   startsAt: string,
   onRecording: () => void,
 ) {
+  await device(["settings", "clear-app-state", app.appId]);
   await device(["open", app.appId, app.launchUrl, "--relaunch"], 180_000);
   await device(["record", "start", path.join(runDir, "video.mp4")]);
   onRecording();
@@ -582,12 +609,12 @@ async function main(): Promise<Report> {
     progress("warming the bundle");
     await warmBundle(port);
 
-    const driver = makeDriver(bound, app.appId, () => {
+    const driver = makeDriver(bound, app, () => {
       appearanceChanged = true;
     });
     const steps = [
       {
-        name: `Open the app and wait for ${scenario.startsAt}`,
+        name: `Clear app data, open the app and wait for ${scenario.startsAt}`,
         run: () =>
           openApp(bound, driver, app, scenario.startsAt, () => {
             recording = true;
