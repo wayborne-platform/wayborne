@@ -4,7 +4,7 @@ import type { CheckEngineReport, FoundCode, TroubleCodeKind } from "@/features/a
 import { Icon, type IconName } from "@/ui/Icon";
 import { Sheet } from "@/ui/Sheet";
 import { type CheckEngine, checkTroubleCodes, lastReport, useCheckEngine } from "./checkEngine";
-import { explainCode } from "./explain";
+import { bySeverity, type CodeExplanation, type Severity } from "./explain";
 
 /** How each list reads after a code (legacy TroubleCodesSheet.tsx STATUS_LABELS). */
 const kindLabels = {
@@ -29,7 +29,8 @@ function codesSubtitle(report: Extract<CheckEngineReport, { status: "codes" }>) 
  * The legacy trouble codes sheet (components/TroubleCodesSheet.tsx), read-only on purpose: it never
  * offers to clear codes, which would also hide a fault a mechanic needs to see. It shows every
  * state of the check: reading, not connected, a failed read, a car that did not answer, no codes,
- * and the codes found with their kinds, each opening to its meaning. The footer says when the
+ * and the codes found, most urgent first, with their severity, kinds and likely fix, each opening
+ * to its meaning and likely parts. The footer says when the
  * shown report was checked and has "Check again". Whoever opens it starts a check
  * (`checkTroubleCodes`), as the legacy sheet did on every open. Parts have testIDs under `codes`.
  */
@@ -169,18 +170,27 @@ function StateMessage({
   );
 }
 
-/** The codes in one raised panel, one open at a time, then the legacy footnote. */
+/** Each severity's word, its readable colour and its chip tint (legacy TroubleCodesSheet.tsx severityLabel). */
+const severityLooks = {
+  high: { label: "Fix soon", text: "text-error-text", chip: "bg-severity-high-chip" },
+  medium: { label: "Get it checked", text: "text-warning-text", chip: "bg-severity-medium-chip" },
+  low: { label: "Low priority", text: "text-success-text", chip: "bg-severity-low-chip" },
+} as const satisfies Record<Severity, { label: string; text: string; chip: string }>;
+
+/** The codes in one raised panel, most urgent first, one open at a time, then the legacy footnote. */
 function CodeList({ codes }: { codes: readonly FoundCode[] }) {
   const [expanded, setExpanded] = useState<string | null>(null);
+  const sorted = bySeverity(codes);
   return (
     <View className="gap-2.5 px-0.5 pb-1">
       <View className="rounded-dialog bg-card px-3.5 shadow-raised">
-        {codes.map((found, index) => (
+        {sorted.map(({ found, explanation }, index) => (
           <CodeRow
             key={found.code}
             testID={`codes-row-${index}`}
             found={found}
-            last={index === codes.length - 1}
+            explanation={explanation}
+            last={index === sorted.length - 1}
             expanded={expanded === found.code}
             onToggle={() => setExpanded(expanded === found.code ? null : found.code)}
           />
@@ -194,24 +204,31 @@ function CodeList({ codes }: { codes: readonly FoundCode[] }) {
 }
 
 /**
- * One code: a tinted chip, its title, and the lists it is in ("Confirmed, Permanent"); pressing it
- * opens the plain-language meaning. Screen readers hear "P0302, Cylinder 2 Misfire Detected" and
- * whether it is open. Parts have testIDs `<testID>-title`, `-kinds` and `-meaning`.
+ * One code: a chip tinted by its severity, its title, the severity word and the lists it is in
+ * ("Fix soon · Confirmed, Permanent"), and the part most likely to fix it. Pressing it opens the
+ * plain-language meaning and every likely part, most common first. Screen readers hear
+ * "P0302, Cylinder 2 misfire" and whether it is open. Parts have testIDs `<testID>-title`,
+ * `-meta`, `-fix`, `-meaning` and `-part-<n>` from 1.
  */
 function CodeRow({
   testID,
   found,
+  explanation,
   last,
   expanded,
   onToggle,
 }: {
   testID: string;
   found: FoundCode;
+  explanation: CodeExplanation;
   last: boolean;
   expanded: boolean;
   onToggle: () => void;
 }) {
-  const { title, meaning } = explainCode(found.code);
+  const { title, meaning, parts, severity } = explanation;
+  const look = severity === "unknown" ? null : severityLooks[severity];
+  const kinds = found.kinds.map((kind) => kindLabels[kind]).join(", ");
+  const [likelyFix] = parts;
   return (
     <View className={`py-3 ${last ? "" : "border-b-hairline border-text-muted"}`}>
       <Pressable
@@ -222,14 +239,30 @@ function CodeRow({
         onPress={onToggle}
         className="flex-row items-start gap-3 active:opacity-60"
       >
-        <Chip code={found.code} />
+        <View className={`rounded-chip px-2 py-1 ${look?.chip ?? "bg-code-chip"}`}>
+          <Text className="text-subtitle font-bold tracking-code tabular-nums text-text">
+            {found.code}
+          </Text>
+        </View>
         <View className="min-w-0 flex-1 gap-0.5">
           <Text testID={`${testID}-title`} className="text-body font-semibold text-text">
             {title}
           </Text>
-          <Text testID={`${testID}-kinds`} className="text-caption text-text-secondary">
-            {found.kinds.map((kind) => kindLabels[kind]).join(", ")}
+          <Text testID={`${testID}-meta`} className="text-caption text-text-secondary">
+            {look === null ? null : (
+              <Text className={`font-semibold ${look.text}`}>{`${look.label} · `}</Text>
+            )}
+            {kinds}
           </Text>
+          {likelyFix !== undefined && !expanded ? (
+            <Text
+              testID={`${testID}-fix`}
+              numberOfLines={1}
+              className="text-caption text-text-secondary"
+            >
+              Likely fix: {likelyFix}
+            </Text>
+          ) : null}
         </View>
         <Icon
           name={expanded ? "chevron-up" : "chevron-down"}
@@ -237,22 +270,32 @@ function CodeRow({
         />
       </Pressable>
       {expanded ? (
-        <Text
-          testID={`${testID}-meaning`}
-          className="mt-2.5 pl-0.5 text-subtitle text-text-secondary"
-        >
-          {meaning}
-        </Text>
+        <View className="mt-2.5 gap-1.5 pl-0.5">
+          <Text testID={`${testID}-meaning`} className="text-subtitle text-text-secondary">
+            {meaning}
+          </Text>
+          {parts.length === 0 ? null : (
+            <>
+              <Text className="mt-1 text-small font-semibold tracking-heading text-text uppercase">
+                Likely fixes, most common first
+              </Text>
+              {parts.map((part, index) => (
+                <View key={part} className="flex-row items-start gap-2.5">
+                  <Text className="w-3.5 text-center text-subtitle font-bold text-primary">
+                    {index + 1}
+                  </Text>
+                  <Text
+                    testID={`${testID}-part-${index + 1}`}
+                    className="flex-1 text-subtitle text-text"
+                  >
+                    {part}
+                  </Text>
+                </View>
+              ))}
+            </>
+          )}
+        </View>
       ) : null}
-    </View>
-  );
-}
-
-/** A code in its chip. Without a severity it takes the neutral tint, as the legacy sheet did. */
-function Chip({ code }: { code: string }) {
-  return (
-    <View className="rounded-chip bg-code-chip px-2 py-1">
-      <Text className="text-subtitle font-bold tracking-code tabular-nums text-text">{code}</Text>
     </View>
   );
 }

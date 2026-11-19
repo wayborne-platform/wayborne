@@ -3,7 +3,7 @@ import { Pressable, Text, View } from "react-native";
 import type { FoundCode } from "@/features/adapter";
 import { Icon } from "@/ui/Icon";
 import { checkTroubleCodes, lastReport, useCheckEngine } from "./checkEngine";
-import { explainCode } from "./explain";
+import { bySeverity } from "./explain";
 import { TroubleCodesSheet } from "./TroubleCodesSheet";
 
 /** The line under a code that is not confirmed yet (legacy TroubleCodeAlertCard.tsx statusNote). */
@@ -15,7 +15,8 @@ function kindNote(found: FoundCode) {
 
 /**
  * Live's check engine alert (legacy components/TroubleCodeAlertCard.tsx), shown only while the
- * last check found the lamp on, connected or not: each code with its title, the codes the car
+ * last check found the lamp on, connected or not: each code with its title, most urgent first as
+ * on the sheet, the codes the car
  * has not confirmed yet in amber with a note, "Details and parts" to open the trouble codes sheet,
  * and "Scan again". It keeps the legacy card's own geometry: 90% wide, 10pt corners, a red border.
  * Screen readers hear it as an alert. Parts have testIDs under `live-codes`.
@@ -44,8 +45,7 @@ export function CheckEngineCard() {
             </Text>
           </View>
           {report.status === "codes" ? (
-            report.codes.map((found, index) => {
-              const { title } = explainCode(found.code);
+            bySeverity(report.codes).map(({ found, explanation: { title } }, index) => {
               const note = kindNote(found);
               return (
                 <Pressable
