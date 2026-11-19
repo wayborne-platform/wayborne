@@ -4,6 +4,7 @@ import { retryTripList, type TripSummary, useTripList } from "@/features/drive";
 import type { FactorKey, HabitTrend, RollingScore } from "@/features/score";
 import { formatWhen, tripTitle } from "@/features/trips";
 import { bandStyles } from "@/ui/band";
+import { HeaderIconButton } from "@/ui/HeaderIconButton";
 import { Icon } from "@/ui/Icon";
 import { ScoreDial } from "@/ui/ScoreDial";
 import { Screen, ScreenTitle } from "@/ui/Screen";
@@ -24,7 +25,7 @@ const emptyHabits: HabitTrend = { tripCount: 0, points: [], rows: [], trend: { k
 const recentTripCount = 2;
 
 /**
- * The Home tab: the rolling safety score with its band, the summary and tip lines, the four group
+ * The Home tab: the title with the Settings button, the rolling safety score with its band, the summary and tip lines, the four group
  * tiles, the two newest trips, and the driving habits panel. It only reads what the recorder
  * keeps up to date, so a trip that ends shows here without a refresh. With no trip in the last
  * 30 days it is the first-run Home. Rendered by the `app/index.tsx` route.
@@ -34,8 +35,18 @@ export function HomeScreen() {
   const rolling = list.status === "loaded" ? list.rolling : null;
   return (
     <Screen testID="home-screen">
-      <View className="pt-2 pb-1">
-        <ScreenTitle testID="home-title">Home</ScreenTitle>
+      <View className="-mr-0.75 flex-row items-start justify-between gap-2 pt-2 pb-1">
+        <View className="min-w-0 flex-1">
+          <ScreenTitle testID="home-title">Home</ScreenTitle>
+        </View>
+        <View className="flex-row items-center pt-0.5">
+          <HeaderIconButton
+            testID="home-settings"
+            icon="cog-outline"
+            accessibilityLabel="Settings"
+            onPress={() => router.push("/settings")}
+          />
+        </View>
       </View>
       {list.status === "failed" ? (
         <Pressable
