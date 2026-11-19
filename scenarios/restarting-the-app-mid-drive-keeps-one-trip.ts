@@ -1,10 +1,10 @@
 import type { Scenario } from "../scripts/scenario.ts";
 
 /**
- * Replay speed. Slow enough that the relaunch, about 8 s or 64 drive seconds, ends mid-drive and
+ * Replay speed. Slow enough that the relaunch, about 8 s or 80 drive seconds, ends mid-drive and
  * inside the grace period.
  */
-const speed = 8;
+const speed = 10;
 /** The clock origin both links share, set when the drive starts. */
 let clockFrom = 0;
 /** The same dev link before and after the relaunch, pinned to one timeline by `clockFrom`. */
@@ -21,7 +21,7 @@ const link = () =>
  */
 export default {
   description:
-    "Start the synthetic commute at 8x, kill and relaunch the app mid-drive, start the same drive again from where the car has got to, and Trips shows one 4 minute trip, not two.",
+    "Start the synthetic commute at 10x, kill and relaunch the app mid-drive, start the same drive again from where the car has got to, and Trips shows one 4 minute trip, not two.",
   startsAt: "home-screen",
   steps: [
     {
