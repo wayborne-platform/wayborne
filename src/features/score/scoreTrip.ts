@@ -1,4 +1,6 @@
+import type { Position } from "@/features/location";
 import type { ClockTime } from "@/lib/clock";
+import { locatedEvents } from "./events";
 import { type CoachingTip, coachingFor, type HabitReport, habitsFor } from "./habits";
 import {
   type Band,
@@ -22,7 +24,7 @@ import {
  * they were computed with and are recomputed when it differs (legacy
  * SAFETY_SCORE_CALCULATION_VERSION in types/scoring.ts).
  */
-export const scoreFormulaVersion = 1;
+export const scoreFormulaVersion = 2;
 
 /** How far over the posted limit counts as speeding until Settings exists (constants/scoring.ts DEFAULT_SPEEDING_THRESHOLD_MPH). */
 export const defaultSpeedingThreshold = toMph(5);
@@ -53,6 +55,8 @@ export type ScoringSample = {
   speed: Mph;
   /** The posted limit where the sample was taken. Null when no limit is known for it. */
   speedLimit: Mph | null;
+  /** Where the phone was, or null when no fix was paired with the sample. Events need one. */
+  position: Position | null;
 };
 
 /**
@@ -183,12 +187,13 @@ export type TripScore =
       factors: readonly Factor[];
       metrics: TripMetrics;
       /**
-       * `count` is what the trip row and quick stats show. Without locations there are no map
-       * pins to count, so it is 1 when any sample trips a per-sample event test, else 0
-       * (safetyEvents.ts persistedSafetyEventCount with no pins). `highSpeedStretches` counts each
-       * rise above 80 mph.
+       * `count` is what the trip row and quick stats show: the combined markers, or 1 when there
+       * are none but a sample trips a per-sample event test (safetyEvents.ts
+       * persistedSafetyEventCount, tripSummaryService.ts). `speedingEvents` is the clustered
+       * speeding pins Home's recent rows count (services/dashboardCache.ts badEventsCounts).
+       * `highSpeedStretches` counts each rise above 80 mph.
        */
-      events: { count: 0 | 1; highSpeedStretches: number };
+      events: { count: number; speedingEvents: number; highSpeedStretches: number };
       habits: HabitReport;
       coaching: readonly CoachingTip[];
     };
@@ -456,6 +461,13 @@ export function scoreTrip(input: ScoringInput): TripScore {
     appExits: input.phoneEvents.filter(({ kind }) => kind === "left-the-app").length,
   };
   const stretches = highSpeedStretches(records);
+  const located = locatedEvents(
+    samples,
+    input.speedingThreshold,
+    eventThresholds.accelerationMphPerSec,
+    eventThresholds.brakingMphPerSec,
+  );
+  const fallback = hasSafetyEvent(samples, phonePickups) ? 1 : 0;
   return {
     kind: "scored",
     score,
@@ -463,7 +475,11 @@ export function scoreTrip(input: ScoringInput): TripScore {
     subScores,
     factors: factorsOf(subScores),
     metrics,
-    events: { count: hasSafetyEvent(samples, phonePickups) ? 1 : 0, highSpeedStretches: stretches },
+    events: {
+      count: located.markers.length > 0 ? located.markers.length : fallback,
+      speedingEvents: located.speedingPins,
+      highSpeedStretches: stretches,
+    },
     habits: habitsFor(metrics, {
       highSpeedStretches: stretches,
       recordCount: records.length,

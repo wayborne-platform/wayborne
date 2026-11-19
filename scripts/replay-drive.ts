@@ -2,15 +2,21 @@ import type { Driver } from "./scenario.ts";
 
 /**
  * A scenario step body that replays the whole synthetic commute at 40x with the replay clock
- * pinned to `clockAt` (local `YYYY-MM-DDTHH:mm`), then waits on Trips until it has ended.
+ * pinned to `clockAt` (local `YYYY-MM-DDTHH:mm`), with the fixture's posted limits or none
+ * (`limits`), then waits on Trips until it has ended.
  * `trips` is how many trips exist once it has started, and it must start later than every
  * earlier one, so it is the newest row: Trips counts it as soon as it opens, then its row turns
  * from "Current Trip" to "Unknown route" when the grace period runs out, and to its place-name
  * title once the recorder has named its start and end.
  */
-export async function replayDrive(app: Driver, clockAt: string, trips: number) {
+export async function replayDrive(
+  app: Driver,
+  clockAt: string,
+  trips: number,
+  limits: "route" | "none",
+) {
   await app.openLink(
-    `wayborne-redo-dev://dev/scenario?drive=synthetic-commute&speed=40&clockAt=${clockAt}`,
+    `wayborne-redo-dev://dev/scenario?drive=synthetic-commute&speed=40&clockAt=${clockAt}&limits=${limits}`,
   );
   await app.waitForText("live-connection", /^Connected\./, 15_000);
   await app.press("trips-tab");

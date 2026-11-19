@@ -1,8 +1,8 @@
 import type { Scenario } from "../scripts/scenario.ts";
 
 /**
- * The 10:00 Wednesday commute, opened. Speed lost 7 points, all from high speed (Speed control
- * lost none without posted limits), split over the 36 samples above 80 mph in hundredths. The
+ * The 10:00 Wednesday commute with no posted limits (`limits=none`), opened. Speed lost 7 points,
+ * all from high speed (Speed control loses none without a known limit), split over the 36 samples above 80 mph in hundredths. The
  * first is at 10:02 local at 82 mph. Braking stays at 100 with nothing to list, although the
  * trip had 4 hard brakes: the legacy formula scores the mean of every deceleration.
  */
@@ -15,7 +15,7 @@ export default {
       name: "A replayed drive finishes and its trip screen opens",
       run: async (app) => {
         await app.openLink(
-          "wayborne-redo-dev://dev/scenario?drive=synthetic-commute&speed=40&clockAt=2026-11-11T10:00",
+          "wayborne-redo-dev://dev/scenario?drive=synthetic-commute&speed=40&clockAt=2026-11-11T10:00&limits=none",
         );
         await app.waitForText("live-connection", /^Connected\./, 15_000);
         await app.press("trips-tab");

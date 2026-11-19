@@ -8,6 +8,7 @@ import type { Scenario } from "../scripts/scenario.ts";
  * it, so 82, and trip 94). Each trip weighs the same: score round((97 + 87 + 94) / 3) = 93. Time
  * of day averages to round((100 + 50 + 82) / 3) = 77, so Awareness is round((77 + 100) / 2) = 89, the only group
  * under 90. With no phone pickups the tip blames late drives. The habit trend counts 3 trips.
+ * The drives replay with no posted limits (`limits=none`), so speed control stays 100 in each.
  */
 export default {
   description:
@@ -16,15 +17,15 @@ export default {
   steps: [
     {
       name: "A Wednesday 10:00 drive finishes",
-      run: (app) => replayDrive(app, "2026-11-11T10:00", 1),
+      run: (app) => replayDrive(app, "2026-11-11T10:00", 1, "none"),
     },
     {
       name: "A Saturday 23:30 drive finishes",
-      run: (app) => replayDrive(app, "2026-11-14T23:30", 2),
+      run: (app) => replayDrive(app, "2026-11-14T23:30", 2, "none"),
     },
     {
       name: "A Monday 08:00 drive finishes",
-      run: (app) => replayDrive(app, "2026-11-16T08:00", 3),
+      run: (app) => replayDrive(app, "2026-11-16T08:00", 3, "none"),
     },
     {
       name: "Home shows the rolling score 93 and Awareness as the weakest area",

@@ -6,6 +6,7 @@ import {
   speedInMph,
   useAdapterState,
 } from "@/features/adapter";
+import { type PostedLimit, useSpeedLimit } from "@/features/location";
 import { ReadoutGrid } from "@/ui/ReadoutGrid";
 import { Screen, ScreenTitle } from "@/ui/Screen";
 import { SectionHeading } from "@/ui/SectionHeading";
@@ -16,12 +17,26 @@ import { SpeedChart } from "./SpeedChart";
 const setupSteps = ["Plug the WiCAN into the OBD-II port.", "Turn the ignition on."] as const;
 
 /**
- * The Live tab. It shows the adapter session from the store and never talks to the adapter:
- * the location permission card while location is off, the connection panel in every state, the setup steps while disconnected, and the readouts and
- * speed chart while readings arrive. Rendered by the `app/live.tsx` route.
+ * "5 mph over the limit", "12 mph under the limit", "At the limit", or the chart's plain subtitle
+ * while no limit is known. Live shows speeding only here and on the chart, never in a dialog
+ * (screens/LiveScreen.tsx formatSpeedVsLimit).
+ */
+function speedVersusLimit(speedMph: number, limit: PostedLimit) {
+  if (limit.kind === "unknown") return "Vehicle speed over the last 30 seconds";
+  const delta = Math.round(speedMph - limit.mph);
+  if (delta === 0) return "At the limit";
+  return `${Math.abs(delta)} mph ${delta > 0 ? "over" : "under"} the limit`;
+}
+
+/**
+ * The Live tab. It shows the adapter session and the posted limit from their stores and never
+ * talks to the adapter: the location permission card while location is off, the connection panel
+ * in every state, the setup steps while disconnected, and the readouts and speed chart, against
+ * the limit while one is known, while readings arrive. Rendered by the `app/live.tsx` route.
  */
 export function LiveScreen() {
   const state = useAdapterState((adapter) => adapter);
+  const limit = useSpeedLimit();
   return (
     <Screen testID="live-screen">
       <View className="mb-4 pt-2">
@@ -32,16 +47,20 @@ export function LiveScreen() {
       {state.status === "disconnected" ? <SetupSteps /> : null}
       {state.status === "ready" ? (
         <>
-          <Readouts reading={state.reading} />
+          <Readouts reading={state.reading} limit={limit} />
           <View testID="live-speed" className="mt-section">
             <SectionHeading
               testID="live-speed-heading"
               title="Speed"
-              subtitle="Vehicle speed over the last 30 seconds"
+              subtitle={speedVersusLimit(speedInMph(state.reading.speed), limit)}
               className="mb-3"
             />
             <View className="w-full items-center rounded-panel-lg bg-card px-2 py-panel shadow-raised">
-              <SpeedChart testID="live-speed-chart" speeds={state.speedHistory.map(speedInMph)} />
+              <SpeedChart
+                testID="live-speed-chart"
+                speeds={state.speedHistory.map(speedInMph)}
+                limit={limit.kind === "known" ? limit.mph : null}
+              />
             </View>
           </View>
         </>
@@ -133,8 +152,8 @@ function ConnectionPanel({ state }: { state: AdapterState }) {
   }
 }
 
-/** Speed, RPM, throttle and the speed limit cell, which shows "--" until posted limits exist. */
-function Readouts({ reading }: { reading: Reading }) {
+/** Speed, RPM, throttle and the posted limit, which shows the legacy "--" while none is known. */
+function Readouts({ reading, limit }: { reading: Reading; limit: PostedLimit }) {
   return (
     <ReadoutGrid
       testID="live-readout"
@@ -161,7 +180,15 @@ function Readouts({ reading }: { reading: Reading }) {
           unit: "%",
           spokenUnit: "percent",
         },
-        { id: "limit", label: "Speed limit", value: "--", unit: null, spokenUnit: null },
+        limit.kind === "known"
+          ? {
+              id: "limit",
+              label: "Speed limit",
+              value: `${limit.mph}`,
+              unit: "mph",
+              spokenUnit: "miles per hour",
+            }
+          : { id: "limit", label: "Speed limit", value: "--", unit: null, spokenUnit: null },
       ]}
     />
   );

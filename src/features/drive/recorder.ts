@@ -1,6 +1,12 @@
 import { create } from "zustand";
 import { type AdapterState, type Reading, watchAdapter } from "@/features/adapter";
-import { type Fix, watchLocation } from "@/features/location";
+import {
+  type Fix,
+  type PostedLimit,
+  type Position,
+  unknownLimit,
+  watchLocation,
+} from "@/features/location";
 import {
   type HabitTrend,
   habitTrend,
@@ -97,16 +103,27 @@ function positionAt(reading: Reading, fix: Fix | null) {
   return age >= 0 && age <= fixFreshMs ? fix.position : null;
 }
 
-/** The lifecycle event an adapter state is, if any, with the reading paired with `fix`. */
-function eventFor(adapter: AdapterState, fix: Fix | null): TripEvent | null {
+/**
+ * The lifecycle event an adapter state is, if any, with the reading paired with `fix` and the
+ * posted limit `limitAt` gives at that position.
+ */
+function eventFor(
+  adapter: AdapterState,
+  fix: Fix | null,
+  limitAt: (position: Position | null) => PostedLimit,
+): TripEvent | null {
   switch (adapter.status) {
-    case "ready":
+    case "ready": {
+      const position = positionAt(adapter.reading, fix);
+      const limit = limitAt(position);
       return {
         type: "reading",
         adapter: adapter.adapter,
         reading: adapter.reading,
-        position: positionAt(adapter.reading, fix),
+        position,
+        speedLimit: limit.kind === "known" ? limit.mph : null,
       };
+    }
     case "lost":
     case "disconnected":
       return { type: "adapter-gone" };
@@ -140,8 +157,8 @@ function run(restart: () => void): Cancel {
   let cancelCheck: Cancel = () => {};
   let restored = false;
   let stopped = false;
-  /** The running location watch and the clock it stamps on, while a trip records. */
-  let location: { stop: Cancel; clock: Clock } | null = null;
+  /** The running location watch, with its posted limits, and the clock it runs on, while a trip records. */
+  let location: { watch: ReturnType<typeof watchLocation>; clock: Clock } | null = null;
   let latestFix: Fix | null = null;
   /** Whether a place pass runs, and whether another was asked for meanwhile. */
   let naming: "idle" | "running" | "again" = "idle";
@@ -184,19 +201,19 @@ function run(restart: () => void): Cancel {
   };
 
   /**
-   * Watches location exactly while a trip records, on the current clock, and forgets the last
-   * fix when it stops, so a fix never outlives the drive it came from.
+   * Watches location, and with it the posted limits, exactly while a trip records, on the current
+   * clock, and forgets the last fix when it stops, so a fix never outlives the drive it came from.
    */
   const followLocation = () => {
     const wanted = state.status === "recording";
     if (location && (!wanted || location.clock !== clock)) {
-      location.stop();
+      location.watch.stop();
       location = null;
       latestFix = null;
     }
     if (wanted && !location)
       location = {
-        stop: watchLocation(clock, (fix) => {
+        watch: watchLocation(clock, (fix) => {
           latestFix = fix;
         }),
         clock,
@@ -262,7 +279,11 @@ function run(restart: () => void): Cancel {
       armCheck();
       followLocation();
     }
-    const event = eventFor(adapter, latestFix);
+    const event = eventFor(
+      adapter,
+      latestFix,
+      (position) => location?.watch.limitAt(position) ?? unknownLimit,
+    );
     if (event) commit(() => decide(state, event, storage.mintTripId));
   });
 
@@ -270,7 +291,7 @@ function run(restart: () => void): Cancel {
     stopped = true;
     unwatch();
     cancelCheck();
-    location?.stop();
+    location?.watch.stop();
   };
 }
 
@@ -278,8 +299,8 @@ function run(restart: () => void): Cancel {
  * Starts the one trip recorder: opens trip storage, settles the trip left open by the last run
  * (resumes it or closes it by the lifecycle rules), then follows the adapter session and records
  * every reading until the returned function stops it. It is the only writer of trips and samples,
- * and the only owner of the location watch, which runs only while a trip records. Each reading
- * carries the latest fresh fix. After a trip ends, and at start, it names the start and end
+ * and the only owner of the location watch and its posted-limit lookups, which run only while a
+ * trip records. Each reading carries the latest fresh fix and the limit known there. After a trip ends, and at start, it names the start and end
  * places of ended trips in the background. Call it once at app start; nothing happens on import.
  */
 export function startTripRecorder(): Cancel {

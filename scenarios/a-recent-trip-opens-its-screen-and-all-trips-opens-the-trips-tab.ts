@@ -4,7 +4,7 @@ import type { Scenario } from "../scripts/scenario.ts";
 /**
  * Home's links lead to what exists: a recent trip row opens that trip's screen (the legacy app
  * opened its map, which does not exist yet), and "All trips" and "Review habits by trip" open the
- * Trips tab.
+ * Trips tab. The drive replays with no posted limits (`limits=none`), so its score stays 97.
  */
 export default {
   description:
@@ -13,7 +13,7 @@ export default {
   steps: [
     {
       name: "A replayed drive finishes as one trip",
-      run: (app) => replayDrive(app, "2026-11-11T10:00", 1),
+      run: (app) => replayDrive(app, "2026-11-11T10:00", 1, "none"),
     },
     {
       name: "Tapping the recent trip opens its trip screen",
