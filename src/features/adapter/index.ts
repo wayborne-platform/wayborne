@@ -6,5 +6,6 @@ export {
   speedHistoryLength,
   startAdapterSession,
   useAdapterState,
+  watchAdapter,
 } from "./session";
 export type { DongleTransport, TransportEvents } from "./transport";

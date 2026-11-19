@@ -1,14 +1,21 @@
 import type { DongleTransport, TransportEvents } from "@/features/adapter";
+import type { Cancel, Clock, ClockTime } from "@/lib/clock";
 import type { DriveSample, DriveTimeline } from "../../../fixtures/drives/drive";
 
 /** A scripted failure, selected by name in the dev link. */
 export type Fault = { name: "connection-drops"; atSecond: number };
 
-/** What to replay: the drive, how fast (2 is twice real time), where to start, and an optional fault. */
+/**
+ * What to replay: the drive, the clock it plays on (a faster clock replays faster), and an
+ * optional fault. The drive is at `startSecond` when the clock reads `startAt`, or at connect
+ * when `startAt` is null. A fixed `startAt` pins the drive to the clock's timeline, so a replay
+ * started again later finds the car where it has got to by then.
+ */
 export type Replay = {
   drive: DriveTimeline;
-  speed: number;
+  clock: Clock;
   startSecond: number;
+  startAt: ClockTime | null;
   fault: Fault | null;
 };
 
@@ -61,29 +68,31 @@ function modeOneData(pid: number, sample: DriveSample) {
 /**
  * A transport that plays a drive through a virtual WiCAN in ELM327 mode. It answers the commands
  * the session sends with the bytes the firmware sends, split into 20-byte notifications on 40 ms
- * connection events. Drive time runs from `startSecond` at `speed` times real time once connected.
+ * connection events. Every delay and the drive's time run on `replay.clock`, so a faster clock
+ * replays the same drive faster.
  */
 export function createReplayTransport(replay: Replay): DongleTransport {
+  const { clock } = replay;
   let events: TransportEvents | null = null;
-  let connectedAt = 0;
+  let startAt = replay.startAt ?? clock.now();
   let display = defaultDisplay();
   let protocol = vehicleProtocol;
   let pending = "";
-  const timers = new Set<ReturnType<typeof setTimeout>>();
+  const timers = new Set<Cancel>();
 
   const later = (delayMs: number, action: () => void) => {
-    const timer = setTimeout(() => {
-      timers.delete(timer);
+    const cancel = clock.after(delayMs, () => {
+      timers.delete(cancel);
       action();
-    }, delayMs);
-    timers.add(timer);
+    });
+    timers.add(cancel);
   };
   const close = () => {
     events = null;
-    for (const timer of timers) clearTimeout(timer);
+    for (const cancel of timers) cancel();
     timers.clear();
   };
-  const driveSecond = () => replay.startSecond + ((Date.now() - connectedAt) / 1000) * replay.speed;
+  const driveSecond = () => replay.startSecond + (clock.now() - startAt) / 1000;
 
   /** Sends text after `delayMs`, as notifications of at most 20 bytes. */
   const notify = (delayMs: number, text: string) =>
@@ -163,21 +172,19 @@ export function createReplayTransport(replay: Replay): DongleTransport {
 
   return {
     name: "Replay WiCAN",
+    clock,
     connect(listeners) {
       return new Promise((resolve) => {
         later(connectMs, () => {
           events = listeners;
-          connectedAt = Date.now();
+          startAt = replay.startAt ?? clock.now();
           const fault = replay.fault;
           if (fault)
-            later(
-              Math.max(0, ((fault.atSecond - replay.startSecond) * 1000) / replay.speed),
-              () => {
-                const lost = events;
-                close();
-                lost?.onLost();
-              },
-            );
+            later(startAt + (fault.atSecond - replay.startSecond) * 1000 - clock.now(), () => {
+              const lost = events;
+              close();
+              lost?.onLost();
+            });
           resolve("connected");
         });
       });

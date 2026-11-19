@@ -1,4 +1,5 @@
 import { startAdapterSession } from "@/features/adapter";
+import { acceleratedClock, isClockTime } from "@/lib/clock";
 import { type DriveName, drives } from "../../../fixtures/drives";
 import { createReplayTransport, type Fault, type Replay } from "./replayTransport";
 
@@ -22,7 +23,11 @@ function numberParam(query: URLSearchParams, key: string, fallback: number) {
 /**
  * Parses the query of a dev scenario link:
  * `drive=<name>` (required), `speed=<times real time>` (default 1), `start=<drive second>`
- * (default 0), and `fault=connection-drops&faultAt=<drive second>`.
+ * (default 0), `fault=connection-drops&faultAt=<drive second>`, and `clockFrom=<epoch ms>`.
+ * Without `clockFrom` the drive starts at `start` when the adapter connects. With it, the sped-up
+ * clock reads `clockFrom` at wall time `clockFrom` and the drive is at `start` then, so links with
+ * the same `speed`, `start` and `clockFrom` replay one drive on one timeline, even across an app
+ * relaunch: a second link finds the car where it has got to.
  */
 function parseQuery(query: URLSearchParams): Parsed {
   const name = query.get("drive") ?? "";
@@ -33,8 +38,12 @@ function parseQuery(query: URLSearchParams): Parsed {
     };
   const speed = numberParam(query, "speed", 1);
   const startSecond = numberParam(query, "start", 0);
-  if (speed === null || speed === 0 || startSecond === null)
-    return { ok: false, problem: "speed must be a positive number and start a number >= 0." };
+  const clockFrom = numberParam(query, "clockFrom", Date.now());
+  if (speed === null || speed === 0 || startSecond === null || clockFrom === null)
+    return {
+      ok: false,
+      problem: "speed must be a positive number, and start and clockFrom numbers >= 0.",
+    };
   const faultName = query.get("fault");
   let fault: Fault | null = null;
   if (faultName === "connection-drops") {
@@ -44,7 +53,16 @@ function parseQuery(query: URLSearchParams): Parsed {
     fault = { name: faultName, atSecond };
   } else if (faultName !== null)
     return { ok: false, problem: `fault must be connection-drops. Got "${faultName}".` };
-  return { ok: true, replay: { drive: drives[name].timeline, speed, startSecond, fault } };
+  return {
+    ok: true,
+    replay: {
+      drive: drives[name].timeline,
+      clock: acceleratedClock(speed, clockFrom),
+      startSecond,
+      startAt: query.has("clockFrom") && isClockTime(clockFrom) ? clockFrom : null,
+      fault,
+    },
+  };
 }
 
 /**

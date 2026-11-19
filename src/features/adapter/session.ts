@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { type Cancel, type Clock, type ClockTime, systemClock } from "@/lib/clock";
 import { type CommandError, createChannel } from "./elm327";
 import {
   type CanProtocol,
@@ -13,12 +14,12 @@ import {
 } from "./obd";
 import type { DongleTransport } from "./transport";
 
-/** One poll of the three live PIDs, decoded. `receivedAt` is epoch milliseconds. */
+/** One poll of the three live PIDs, decoded. `receivedAt` is on the session's clock. */
 export type Reading = {
   speed: Speed;
   rpm: number;
   throttlePercent: number;
-  receivedAt: number;
+  receivedAt: ClockTime;
 };
 
 /**
@@ -55,12 +56,19 @@ export const speedHistoryLength = 30;
 const pollIntervalMs = 1_000;
 
 /**
- * The one adapter store. `stop` ends the running session, or is null when none runs.
- * Only this module writes it; React reads it through `useAdapterState`.
+ * The one adapter store. `stop` ends the running session, or is null when none runs. `clock` is
+ * the latest session's transport clock, kept after the session ends so time after a drop runs on
+ * the same timeline, and the system clock before any session. Only this module writes it; React
+ * reads it through `useAdapterState`, other modules through `watchAdapter`.
  */
-const useAdapterStore = create<{ state: AdapterState; stop: (() => void) | null }>(() => ({
+const useAdapterStore = create<{
+  state: AdapterState;
+  stop: (() => void) | null;
+  clock: Clock;
+}>(() => ({
   state: { status: "disconnected" },
   stop: null,
+  clock: systemClock,
 }));
 
 /**
@@ -69,6 +77,18 @@ const useAdapterStore = create<{ state: AdapterState; stop: (() => void) | null 
  */
 export function useAdapterState<T>(selector: (state: AdapterState) => T) {
   return useAdapterStore((store) => selector(store.state));
+}
+
+/**
+ * Calls `listener` with the adapter state and the clock now, then after every change, until the
+ * returned function is called. The trip recorder follows the adapter through it.
+ */
+export function watchAdapter(listener: (state: AdapterState, clock: Clock) => void): Cancel {
+  const { state, clock } = useAdapterStore.getState();
+  listener(state, clock);
+  return useAdapterStore.subscribe((store, previous) => {
+    if (store.state !== previous.state) listener(store.state, store.clock);
+  });
 }
 
 /** Ends the running session, if any, disconnects its transport, and sets the state to disconnected. */
@@ -81,17 +101,18 @@ function stopAdapterSession() {
  * transport from here: it connects, sets up the ELM327, finds the CAN protocol, then polls speed,
  * RPM and throttle about once a second until the link drops, a command fails, or it is stopped.
  * Every change lands in the store. Nothing outside this function talks to the transport.
+ * All of its time, timeouts and poll timing included, comes from `transport.clock`.
  */
 export function startAdapterSession(transport: DongleTransport) {
   stopAdapterSession();
-  const adapter = transport.name;
-  const channel = createChannel((bytes) => transport.write(bytes));
+  const { name: adapter, clock } = transport;
+  const channel = createChannel((bytes) => transport.write(bytes), clock);
   let running = true;
-  let nextPoll: ReturnType<typeof setTimeout> | undefined;
+  let cancelNextPoll: Cancel = () => {};
 
   const end = () => {
     running = false;
-    clearTimeout(nextPoll);
+    cancelNextPoll();
     channel.close();
   };
   const publish = (state: AdapterState) => {
@@ -111,6 +132,7 @@ export function startAdapterSession(transport: DongleTransport) {
 
   useAdapterStore.setState({
     state: { status: "connecting", adapter },
+    clock,
     stop: () => {
       end();
       transport.disconnect();
@@ -194,7 +216,7 @@ export function startAdapterSession(transport: DongleTransport) {
       speed: speed.value,
       rpm: rpm.value,
       throttlePercent: throttle.value,
-      receivedAt: Date.now(),
+      receivedAt: clock.now(),
     };
   }
 
@@ -203,14 +225,14 @@ export function startAdapterSession(transport: DongleTransport) {
    * started. The next poll is only scheduled once this one finishes, so two never overlap.
    */
   async function poll(protocol: CanProtocol, history: readonly Speed[]) {
-    const startedAt = Date.now();
+    const startedAt = clock.now();
     const reading = await read();
     if (!reading) return;
     const speedHistory = [...history, reading.speed].slice(-speedHistoryLength);
     publish({ status: "ready", adapter, protocol, reading, speedHistory });
-    nextPoll = setTimeout(
+    cancelNextPoll = clock.after(
+      pollIntervalMs - (clock.now() - startedAt),
       () => void poll(protocol, speedHistory),
-      Math.max(0, pollIntervalMs - (Date.now() - startedAt)),
     );
   }
 

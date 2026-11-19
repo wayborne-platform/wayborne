@@ -1,13 +1,17 @@
 import { NativeTabs } from "expo-router/native-tabs";
 import { useCSSVariable } from "uniwind";
+import { startTripRecorder } from "@/features/drive";
+import { useWhileMounted } from "@/lib/useWhileMounted";
 import { UiRoot } from "@/ui/UiRoot";
 
 /**
  * Root layout on iOS (and any platform without its own file): the system tab bar with SF Symbols,
  * tinted with the primary colour. Nothing else styles the bar, so iOS 26 draws it with Liquid Glass.
+ * It starts the trip recorder for as long as the app runs.
  * Android uses `_layout.android.tsx`. Each trigger's testID is its `id=` selector for scenarios.
  */
 export default function RootLayout() {
+  useWhileMounted(startTripRecorder);
   const primary = useCSSVariable("--color-primary");
   return (
     <UiRoot>

@@ -1,3 +1,5 @@
+import type { Clock } from "@/lib/clock";
+
 /** What a transport reports while connected. The session passes these to `connect`. */
 export type TransportEvents = {
   /** Bytes from the adapter, in the order they arrived. One call per BLE notification. */
@@ -14,6 +16,11 @@ export type TransportEvents = {
 export type DongleTransport = {
   /** The adapter's advertised name, shown to the driver. */
   readonly name: string;
+  /**
+   * The clock the adapter's world runs on. A real adapter uses the system clock; a replay runs
+   * faster. The session, and through it the trip recorder, take all their time from it.
+   */
+  readonly clock: Clock;
   /** Opens the link. Events start after it resolves "connected". */
   connect(events: TransportEvents): Promise<"connected" | "unreachable">;
   /** Sends bytes. A failed write surfaces as no reply or as `onLost`. */
