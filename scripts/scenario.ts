@@ -52,6 +52,10 @@ export type Driver = {
   relaunch(waitForId: string): Promise<void>;
   /** Lets `ms` pass with the app untouched, for behaviour that needs time to pass, such as a drive. */
   idle(ms: number): Promise<void>;
+  /** Presses the system back button, as Android's hardware back. */
+  back(): Promise<void>;
+  /** Scrolls down until the element with this testID is on screen. Fails the step if it never shows. */
+  scrollTo(id: string): Promise<void>;
 };
 
 /** The system appearances a scenario can put the device in. */
@@ -293,6 +297,13 @@ function makeDriver(
     },
     async idle(ms) {
       await sleep(ms);
+    },
+    async back() {
+      await device(["back", "--system"]);
+    },
+    async scrollTo(id) {
+      await device(["scroll", "down", "0.5", "--until", selector(id), "--max-passes", "12"]);
+      await device(["is", "visible", selector(id)]);
     },
   };
 }
