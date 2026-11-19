@@ -74,6 +74,10 @@
   --color-band-poor-tint: #e5484d24;
   /* The dim behind the Settings menu, the same in both themes (legacy SettingsMenu.tsx). */
   --color-scrim: rgba(0, 0, 0, 0.7);
+  /* The lighter dim behind bottom sheets, the same in both themes (legacy AdapterSelectionModal.tsx). */
+  --color-sheet-scrim: rgba(0, 0, 0, 0.62);
+  /* The rule under a sheet's header (legacy DIVIDER_COLOR). */
+  --color-sheet-rule: rgba(128, 128, 128, 0.18);
 
   --shadow-*: initial;
   --inset-shadow-*: initial;
@@ -103,6 +107,10 @@
   /* Live speed chart height, and Home's habit chart. */
   --spacing-chart: 220px;
   --spacing-habit-chart: 128px;
+  /* The pairing sheet's adapter list, held at one height so rows arriving do not move the buttons. */
+  --spacing-adapter-list: 244px;
+  /* A bottom sheet's tallest, as a share of the screen. */
+  --spacing-sheet-max: 92%;
 
   /* Type roles (size / line height / weight). Weight on a role is its default; `font-*` overrides it. */
   --text-title: 34px;
@@ -140,6 +148,12 @@
   /* The band word in Home's dial pill. */
   --tracking-label: 0.2px;
   --text-tab: 10px;
+  /* A bottom sheet's title and the line under it (legacy AdapterSelectionModal.tsx). */
+  --text-sheet-title: 24px;
+  --text-sheet-title--line-height: 30px;
+  --text-sheet-title--font-weight: 700;
+  --text-subtitle: 14px;
+  --text-subtitle--line-height: 20px;
   /* The Settings menu's "Done". */
   --text-action: 18px;
   --text-action--font-weight: 600;
@@ -165,6 +179,8 @@
   --radius-dialog: 16px;
   --radius-panel: 20px;
   --radius-tab-bar: 22px;
+  /* A bottom sheet's top corners. */
+  --radius-sheet: 22px;
   --radius-panel-lg: 24px;
 }
 

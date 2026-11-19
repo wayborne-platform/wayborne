@@ -124,7 +124,8 @@ function eventFor(
         speedLimit: limit.kind === "known" ? limit.mph : null,
       };
     }
-    case "lost":
+    case "waiting":
+    case "unavailable":
     case "disconnected":
       return { type: "adapter-gone" };
     case "connecting":

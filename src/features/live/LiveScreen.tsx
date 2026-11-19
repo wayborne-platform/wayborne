@@ -1,20 +1,29 @@
+import { type ReactNode, useState } from "react";
 import { Text, View } from "react-native";
 import {
   type AdapterState,
-  type CommandError,
   type Reading,
+  retryAdapter,
+  searchForAdapters,
   speedInMph,
-  useAdapterState,
+  useAdapter,
 } from "@/features/adapter";
 import { type PostedLimit, useSpeedLimit } from "@/features/location";
+import { PillButton } from "@/ui/PillButton";
 import { ReadoutGrid } from "@/ui/ReadoutGrid";
 import { Screen, ScreenTitle } from "@/ui/Screen";
 import { SectionHeading } from "@/ui/SectionHeading";
 import { StatusPanel } from "@/ui/StatusPanel";
+import { describeError } from "./connectionCopy";
 import { LocationCard } from "./LocationCard";
+import { PairingSheet } from "./PairingSheet";
 import { SpeedChart } from "./SpeedChart";
 
-const setupSteps = ["Plug the WiCAN into the OBD-II port.", "Turn the ignition on."] as const;
+const setupSteps = [
+  "Plug the WiCAN into the OBD-II port.",
+  "Turn the ignition on.",
+  "Tap Connect adapter and choose it from the list.",
+] as const;
 
 /**
  * "5 mph over the limit", "12 mph under the limit", "At the limit", or the chart's plain subtitle
@@ -29,22 +38,56 @@ function speedVersusLimit(speedMph: number, limit: PostedLimit) {
 }
 
 /**
- * The Live tab. It shows the adapter session and the posted limit from their stores and never
- * talks to the adapter: the location permission card while location is off, the connection panel
- * in every state, the setup steps while disconnected, and the readouts and speed chart, against
- * the limit while one is known, while readings arrive. Rendered by the `app/live.tsx` route.
+ * The Live tab. It shows the adapter session and the posted limit from their stores and calls
+ * only the session's actions: the location permission card while location is off, the
+ * connection panel in every state with "Retry now" and "Connect adapter" (or "Adapter setup")
+ * while no data flows, the setup steps while nothing is connected, the pairing sheet, and the
+ * readouts and speed chart, against the limit while one is known, while readings arrive.
+ * Rendered by the `app/live.tsx` route.
  */
 export function LiveScreen() {
-  const state = useAdapterState((adapter) => adapter);
+  const state = useAdapter((adapter) => adapter.state);
+  const hasSaved = useAdapter((adapter) => adapter.saved !== null);
   const limit = useSpeedLimit();
+  const [pairing, setPairing] = useState(false);
+  const openPairing = () => {
+    setPairing(true);
+    void searchForAdapters();
+  };
+  const disconnected = state.status === "disconnected" || state.status === "unavailable";
   return (
     <Screen testID="live-screen">
       <View className="mb-4 pt-2">
         <ScreenTitle testID="live-title">Live</ScreenTitle>
       </View>
       <LocationCard />
-      <ConnectionPanel state={state} />
-      {state.status === "disconnected" ? <SetupSteps /> : null}
+      <ConnectionPanel
+        state={state}
+        actions={
+          state.status === "ready" ? null : (
+            <>
+              {hasSaved ? (
+                <PillButton
+                  testID="live-retry"
+                  label="Retry now"
+                  icon="refresh"
+                  variant="default"
+                  onPress={() => void retryAdapter()}
+                />
+              ) : null}
+              <PillButton
+                testID="live-connect"
+                label={hasSaved ? "Adapter setup" : "Connect adapter"}
+                icon="bluetooth-connect"
+                variant={hasSaved ? "default" : "accent"}
+                onPress={openPairing}
+              />
+            </>
+          )
+        }
+      />
+      {disconnected ? <SetupSteps /> : null}
+      <PairingSheet visible={pairing} onClose={() => setPairing(false)} />
       {state.status === "ready" ? (
         <>
           <Readouts reading={state.reading} limit={limit} />
@@ -79,30 +122,20 @@ function lastUpdate(reading: Reading) {
   return `Last update: ${time}`;
 }
 
-/** The legacy app's wording for a failed command, shown after "Last error: ". */
-function describeError(error: CommandError) {
-  switch (error.kind) {
-    case "timeout":
-      return `WiCAN timed out after ${error.command}`;
-    case "refused":
-      return `WiCAN rejected ${error.command}`;
-    case "adapter-error":
-      return `WiCAN returned ${error.message}`;
-    case "malformed":
-      return `WiCAN returned a short PID ${error.command.slice(2)} response`;
-    case "closed":
-      return "WiCAN telemetry channel failed";
-  }
-}
-
-/** The connection panel for each adapter state, with the legacy app's icons and copy. */
-function ConnectionPanel({ state }: { state: AdapterState }) {
+/**
+ * The connection panel for each adapter state, with the legacy app's icons and copy
+ * (screens/LiveScreen.tsx connectionStatus). Bluetooth off or not allowed reads as Disconnected,
+ * as it does there. `actions` sit inside the panel.
+ */
+function ConnectionPanel({ state, actions }: { state: AdapterState; actions: ReactNode }) {
   const testID = "live-connection";
   switch (state.status) {
     case "disconnected":
+    case "unavailable":
       return (
         <StatusPanel
           testID={testID}
+          actions={actions}
           icon="bluetooth-off"
           tone="neutral"
           title="Disconnected"
@@ -114,6 +147,7 @@ function ConnectionPanel({ state }: { state: AdapterState }) {
       return (
         <StatusPanel
           testID={testID}
+          actions={actions}
           icon="bluetooth-connect"
           tone="primary"
           title="Connecting to OBD data"
@@ -130,18 +164,26 @@ function ConnectionPanel({ state }: { state: AdapterState }) {
           message={`Receiving live OBD data from ${state.adapter}. ${lastUpdate(state.reading)}.`}
         />
       );
-    case "lost":
-      return state.problem.reason === "adapter_unreachable" ? (
+    case "waiting":
+      return state.problem === null ||
+        state.problem.reason === "adapter_unreachable" ||
+        state.problem.reason === "adapter_not_found" ? (
         <StatusPanel
           testID={testID}
+          actions={actions}
           icon="bluetooth"
           tone="neutral"
           title={`Waiting for ${state.adapter}`}
-          message="Wayborne connects automatically when the adapter is powered on. Start the vehicle to begin."
+          message={
+            state.scanning
+              ? `Scanning for ${state.adapter}. Wayborne connects automatically when it is powered on.`
+              : "Wayborne connects automatically when the adapter is powered on. Start the vehicle to begin."
+          }
         />
       ) : (
         <StatusPanel
           testID={testID}
+          actions={actions}
           icon="alert-circle-outline"
           tone="error"
           title="Adapter connected, no OBD data"

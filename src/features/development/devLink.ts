@@ -1,22 +1,31 @@
-import { startAdapterSession } from "@/features/adapter";
+import { connectAdapter, replaceCentral } from "@/features/adapter";
 import { deviceLocation, replaceLocationProvider } from "@/features/location";
 import { acceleratedClock, isClockTime } from "@/lib/clock";
 import { type DriveName, drives } from "../../../fixtures/drives";
 import type { DriveTimeline } from "../../../fixtures/drives/drive";
 import { createPlayhead, type Playhead } from "./playhead";
 import { createReplayLocation, type LocationReplay } from "./replayLocation";
-import { createReplayTransport } from "./replayTransport";
+import { createStandInCentral, type StandInBehaviour, standInAdapter } from "./standInCentral";
 
 /**
- * A replay a link asks for: the drive, where it plays, when the adapter drops, and its location:
- * replayed, or the phone's own with the device's posted limits.
+ * A replay a link asks for: the drive, where it plays, when the adapter is out of reach, its
+ * location (replayed, or the phone's own with the device's posted limits), what the stand-in
+ * radio does, and whether the link picks the adapter as a driver would.
  */
 type Replay = {
   drive: DriveTimeline;
   playhead: Playhead;
-  dropsAtSecond: number | null;
+  away: { from: number; until: number } | null;
   location: LocationReplay | { kind: "device" };
+  central: StandInBehaviour;
+  pick: boolean;
 };
+
+const behaviours = ["adapter", "nothing", "bluetooth-off", "permission-refused"] as const;
+
+function isBehaviour(name: string): name is StandInBehaviour {
+  return behaviours.some((behaviour) => behaviour === name);
+}
 
 /** The link path this file answers, after the scheme: `dev/scenario?<query>`. */
 const devScenarioPath = /^(?:[a-z][a-z0-9+.-]*:\/\/)?\/?dev\/scenario\/?(?:\?(.*))?$/i;
@@ -58,8 +67,12 @@ function localTimeParam(query: URLSearchParams) {
  * needs the network), `limits=<route|none>` (default route: the fixture's posted limits along the
  * route; none: no limit is ever known; only with location=route), `clockFrom=<epoch ms>`, and
  * `clockAt=<local YYYY-MM-DDTHH:mm>`.
- * `connection-drops` loses the adapter for good at `faultAt`; `location-stops` delivers no fix
- * from `faultAt` on.
+ * `connection-drops` takes the adapter out of reach at `faultAt`, for good or until
+ * `backAt=<drive second>`; `location-stops` delivers no fix from `faultAt` on.
+ * `central=<adapter|nothing|bluetooth-off|permission-refused>` (default adapter) is what the
+ * stand-in radio does, and `pick=<adapter|none>` (default adapter) whether the link connects its
+ * adapter as a driver's pick would; with none, the driver uses the pairing sheet, or a saved
+ * adapter reconnects by itself.
  * Without `clockFrom` the drive starts at `start` when the adapter connects. With it, the sped-up
  * clock reads `clockFrom` at wall time `clockFrom` and the drive is at `start` then, so links with
  * the same `speed`, `start` and `clockFrom` replay one drive on one timeline, even across an app
@@ -95,6 +108,24 @@ function parseQuery(query: URLSearchParams): Parsed {
     };
   if (faultName !== null && (faultAt === null || faultAt < 0))
     return { ok: false, problem: `fault=${faultName} needs faultAt=<drive second>.` };
+  const backAt = numberParam(query, "backAt", Infinity);
+  if (
+    backAt === null ||
+    (query.has("backAt") && (faultName !== "connection-drops" || backAt <= (faultAt ?? 0)))
+  )
+    return {
+      ok: false,
+      problem: "backAt needs fault=connection-drops and a drive second after faultAt.",
+    };
+  const centralName = query.get("central") ?? "adapter";
+  if (!isBehaviour(centralName))
+    return {
+      ok: false,
+      problem: `central must be one of ${behaviours.join(", ")}. Got "${centralName}".`,
+    };
+  const pickName = query.get("pick") ?? "adapter";
+  if (pickName !== "adapter" && pickName !== "none")
+    return { ok: false, problem: `pick must be adapter or none. Got "${pickName}".` };
   const locationName = query.get("location") ?? "route";
   if (locationName !== "route" && locationName !== "none" && locationName !== "device")
     return {
@@ -116,7 +147,12 @@ function parseQuery(query: URLSearchParams): Parsed {
         startSecond,
         query.has("clockFrom") && isClockTime(reading) ? reading : null,
       ),
-      dropsAtSecond: faultName === "connection-drops" ? faultAt : null,
+      away:
+        faultName === "connection-drops" && faultAt !== null
+          ? { from: faultAt, until: backAt }
+          : null,
+      central: centralName,
+      pick: pickName === "adapter",
       location:
         locationName === "route"
           ? {
@@ -132,20 +168,23 @@ function parseQuery(query: URLSearchParams): Parsed {
 /**
  * Handles a dev scenario link such as
  * `wayborne-redo-dev://dev/scenario?drive=synthetic-commute&speed=1&start=30&fault=connection-drops&faultAt=45`:
- * replaces the phone's location with the replay's, starts the adapter session on a replay of that
- * drive, and returns "/live" to show it. Returns null for any other link. A malformed dev link
- * starts nothing and warns.
+ * replaces the phone's location with the replay's and the Bluetooth central with a stand-in whose
+ * adapter plays that drive, picks that adapter as a driver would (unless `pick=none`), and
+ * returns "/live" to show it. Returns null for any other link. A malformed dev link starts
+ * nothing and warns. The app must already be running: the adapter session starts with the root
+ * layout, and a pick before then is dropped.
  */
 export function openDevLink(url: string) {
   const match = devScenarioPath.exec(url);
   if (!match) return null;
   const parsed = parseQuery(new URLSearchParams(match[1] ?? ""));
   if (parsed.ok) {
-    const { drive, playhead, dropsAtSecond, location } = parsed.replay;
+    const { drive, playhead, away, location, central, pick } = parsed.replay;
     replaceLocationProvider(
       location.kind === "device" ? deviceLocation : createReplayLocation(drive, playhead, location),
     );
-    startAdapterSession(createReplayTransport({ drive, playhead, dropsAtSecond }));
+    replaceCentral(createStandInCentral({ drive, playhead, away }, central));
+    if (pick) void connectAdapter(standInAdapter);
   } else console.warn(`Dev link ignored: ${parsed.problem}`);
   return "/live";
 }

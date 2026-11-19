@@ -623,6 +623,8 @@ export type TripStorage = {
   readSetting: (key: string) => Stored<string | null>;
   /** Stores a device setting's text. */
   writeSetting: (key: string, value: string) => Stored<null>;
+  /** Deletes a device setting, so it reads as never set. Deleting a missing one does nothing. */
+  removeSetting: (key: string) => Stored<null>;
 };
 
 /** The database once it opened. A failed open is not kept, so the next call tries again. */
@@ -756,6 +758,12 @@ export function openTripStorage(): Stored<TripStorage> {
           if (key === thresholdKey)
             throw new Error("Change the threshold with changeSpeedingThreshold.");
           writeSetting(db, key, value);
+          return null;
+        }),
+      removeSetting: (key) =>
+        attempt(() => {
+          if (key === thresholdKey) throw new Error("The threshold cannot be removed.");
+          db.runSync("DELETE FROM setting WHERE key = ?", key);
           return null;
         }),
     };

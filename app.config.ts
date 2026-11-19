@@ -85,6 +85,17 @@ export default {
         isAndroidForegroundServiceEnabled: false,
       },
     ],
+    [
+      // Foreground Bluetooth LE only: no background mode and no restore identifier. Android gets
+      // BLUETOOTH_SCAN (flagged neverForLocation) and BLUETOOTH_CONNECT, and location for the scan
+      // only up to Android 11. The iOS string and both options are the legacy app's (app.json).
+      "react-native-ble-manager",
+      {
+        bluetoothAlwaysPermission:
+          "Allow Wayborne to connect to your WiCAN OBD-II adapter for live vehicle data.",
+        neverForLocation: true,
+      },
+    ],
   ],
   experiments: {
     typedRoutes: true,

@@ -1,6 +1,7 @@
 export {
   changeScoringThreshold,
   readDeviceSetting,
+  removeDeviceSetting,
   scoringThreshold,
   writeDeviceSetting,
 } from "./deviceSettings";

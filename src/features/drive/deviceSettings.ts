@@ -36,3 +36,9 @@ export function writeDeviceSetting(key: string, value: string): Stored<null> {
   const storage = openTripStorage();
   return storage.ok ? storage.value.writeSetting(key, value) : storage;
 }
+
+/** Deletes a device setting, so it reads as never set. */
+export function removeDeviceSetting(key: string): Stored<null> {
+  const storage = openTripStorage();
+  return storage.ok ? storage.value.removeSetting(key) : storage;
+}
