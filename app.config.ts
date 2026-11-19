@@ -70,6 +70,21 @@ export default {
         backgroundColor: "#000000",
       },
     ],
+    [
+      // Foreground location only: no background permission, no foreground service, no "always"
+      // string, no motion. The when-in-use string is the legacy app's (app.json).
+      "expo-location",
+      {
+        locationWhenInUsePermission:
+          "Allow Wayborne to use your location while the app is open to log trips, estimate speed, and show route context.",
+        locationAlwaysAndWhenInUsePermission: false,
+        locationAlwaysPermission: false,
+        motionUsagePermission: false,
+        locationFullAccuracyPermission: false,
+        isAndroidBackgroundLocationEnabled: false,
+        isAndroidForegroundServiceEnabled: false,
+      },
+    ],
   ],
   experiments: {
     typedRoutes: true,
