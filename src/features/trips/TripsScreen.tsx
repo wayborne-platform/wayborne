@@ -10,7 +10,7 @@ import {
 import { Icon } from "@/ui/Icon";
 import { ScoreChip } from "@/ui/ScoreChip";
 import { Screen, ScreenTitle } from "@/ui/Screen";
-import { distanceUnavailable, eventsLine, formatDuration, formatWhen, tripTitle } from "./format";
+import { eventsLine, formatDistance, formatDuration, formatWhen, tripTitle } from "./format";
 import { StateMessage } from "./StateMessage";
 
 /**
@@ -85,9 +85,9 @@ function countLine(total: number) {
 
 /**
  * One trip as a button that opens its trip screen, read by screen readers with the legacy label
- * "Open <title> trip details". It shows the score chip, the title ("Unknown route", or "Current
- * Trip" while open, scored so far as the legacy list does), when and how long, "Distance
- * unavailable" (no locations yet), and the events line, which turns red only when there are
+ * "Open <title> trip details". It shows the score chip, the title from its place names ("Current
+ * Trip" while open, scored so far as the legacy list does), when, how long and how far ("Distance
+ * unavailable" without location), and the events line, which turns red only when there are
  * events and the score is under 90. `today` is the wall-clock time the list was read, which
  * "Today" and "Yesterday" count from. Each line has its own testID for scenarios.
  */
@@ -96,7 +96,7 @@ function TripRow({ trip, index, today }: { trip: TripSummary; index: number; tod
   const facts = [
     formatWhen(trip.startedAt, new Date(today)),
     formatDuration(tripDurationMinutes(trip)),
-    distanceUnavailable,
+    formatDistance(trip.distance),
   ];
   const { score } = trip;
   const testID = `trips-row-${index}`;
