@@ -21,13 +21,30 @@ function numberParam(query: URLSearchParams, key: string, fallback: number) {
 }
 
 /**
+ * Reads `clockAt=YYYY-MM-DDTHH:mm` as that moment in the phone's own timezone, so a link pins a
+ * local weekday and hour whatever zone the device is in. Undefined when absent, null when malformed.
+ */
+function localTimeParam(query: URLSearchParams) {
+  const text = query.get("clockAt");
+  if (text === null) return undefined;
+  const parts = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(text);
+  if (!parts) return null;
+  const [year = Number.NaN, month = Number.NaN, day, hour, minute] = parts.slice(1).map(Number);
+  const at = new Date(year, month - 1, day, hour, minute).getTime();
+  return Number.isFinite(at) ? at : null;
+}
+
+/**
  * Parses the query of a dev scenario link:
  * `drive=<name>` (required), `speed=<times real time>` (default 1), `start=<drive second>`
- * (default 0), `fault=connection-drops&faultAt=<drive second>`, and `clockFrom=<epoch ms>`.
+ * (default 0), `fault=connection-drops&faultAt=<drive second>`, `clockFrom=<epoch ms>`, and
+ * `clockAt=<local YYYY-MM-DDTHH:mm>`.
  * Without `clockFrom` the drive starts at `start` when the adapter connects. With it, the sped-up
  * clock reads `clockFrom` at wall time `clockFrom` and the drive is at `start` then, so links with
  * the same `speed`, `start` and `clockFrom` replay one drive on one timeline, even across an app
  * relaunch: a second link finds the car where it has got to.
+ * `clockAt` sets what the sped-up clock reads when the link opens (or at `clockFrom`), such as a
+ * weekday morning for a time-of-day score. The drive still starts when the adapter connects.
  */
 function parseQuery(query: URLSearchParams): Parsed {
   const name = query.get("drive") ?? "";
@@ -39,11 +56,15 @@ function parseQuery(query: URLSearchParams): Parsed {
   const speed = numberParam(query, "speed", 1);
   const startSecond = numberParam(query, "start", 0);
   const clockFrom = numberParam(query, "clockFrom", Date.now());
+  const clockAt = localTimeParam(query);
   if (speed === null || speed === 0 || startSecond === null || clockFrom === null)
     return {
       ok: false,
       problem: "speed must be a positive number, and start and clockFrom numbers >= 0.",
     };
+  if (clockAt === null)
+    return { ok: false, problem: "clockAt must be a local time such as 2026-11-11T10:00." };
+  const reading = clockAt ?? clockFrom;
   const faultName = query.get("fault");
   let fault: Fault | null = null;
   if (faultName === "connection-drops") {
@@ -57,9 +78,9 @@ function parseQuery(query: URLSearchParams): Parsed {
     ok: true,
     replay: {
       drive: drives[name].timeline,
-      clock: acceleratedClock(speed, clockFrom),
+      clock: acceleratedClock(speed, clockFrom, reading),
       startSecond,
-      startAt: query.has("clockFrom") && isClockTime(clockFrom) ? clockFrom : null,
+      startAt: query.has("clockFrom") && isClockTime(reading) ? reading : null,
       fault,
     },
   };

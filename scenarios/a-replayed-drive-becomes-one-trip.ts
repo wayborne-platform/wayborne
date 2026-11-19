@@ -17,20 +17,20 @@ export default {
         await app.openLink("wayborne-redo-dev://dev/scenario?drive=synthetic-commute&speed=10");
         await app.waitForText("live-connection", /^Connected\./, 15_000);
         await app.press("trips-tab");
-        await app.waitForText(
-          "trips-row-0",
-          /^Current Trip, Today, \d{1,2}:\d{2}\s[AP]M, (Under 1 min|\d min), Distance unavailable$/,
-          15_000,
+        await app.waitForText("trips-row-0-title", "Current Trip", 15_000);
+        await app.expectText(
+          "trips-row-0-facts",
+          /^Today, \d{1,2}:\d{2}\s[AP]M · (Under 1 min|\d min) · Distance unavailable$/,
         );
       },
     },
     {
       name: "After the drive and the grace period, Trips shows one 4 minute trip",
       run: async (app) => {
-        await app.waitForText(
-          "trips-row-0",
-          /^Unknown route, Today, \d{1,2}:\d{2}\s[AP]M, 4 min, Distance unavailable$/,
-          90_000,
+        await app.waitForText("trips-row-0-title", "Unknown route", 90_000);
+        await app.expectText(
+          "trips-row-0-facts",
+          /^Today, \d{1,2}:\d{2}\s[AP]M · 4 min · Distance unavailable$/,
         );
         await app.expectText("trips-subtitle", "1 completed trip");
         await app.expectAbsent("trips-row-1");

@@ -24,20 +24,20 @@ export default {
       name: "Trips holds the trip open during the grace period",
       run: async (app) => {
         await app.press("trips-tab");
-        await app.waitForText(
-          "trips-row-0",
-          /^Current Trip, Today, \d{1,2}:\d{2}\s[AP]M, 3 min, Distance unavailable$/,
-          10_000,
+        await app.waitForText("trips-row-0-title", "Current Trip", 10_000);
+        await app.expectText(
+          "trips-row-0-facts",
+          /^Today, \d{1,2}:\d{2}\s[AP]M · 3 min · Distance unavailable$/,
         );
       },
     },
     {
       name: "The trip ends at the drop: 3 minutes, not 6",
       run: async (app) => {
-        await app.waitForText(
-          "trips-row-0",
-          /^Unknown route, Today, \d{1,2}:\d{2}\s[AP]M, 3 min, Distance unavailable$/,
-          60_000,
+        await app.waitForText("trips-row-0-title", "Unknown route", 60_000);
+        await app.expectText(
+          "trips-row-0-facts",
+          /^Today, \d{1,2}:\d{2}\s[AP]M · 3 min · Distance unavailable$/,
         );
         await app.expectText("trips-subtitle", "1 completed trip");
         await app.expectAbsent("trips-row-1");

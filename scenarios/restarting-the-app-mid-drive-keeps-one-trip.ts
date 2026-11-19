@@ -46,10 +46,10 @@ export default {
       name: "Trips shows one 4 minute trip",
       run: async (app) => {
         await app.press("trips-tab");
-        await app.waitForText(
-          "trips-row-0",
-          /^Unknown route, Today, \d{1,2}:\d{2}\s[AP]M, 4 min, Distance unavailable$/,
-          180_000,
+        await app.waitForText("trips-row-0-title", "Unknown route", 180_000);
+        await app.expectText(
+          "trips-row-0-facts",
+          /^Today, \d{1,2}:\d{2}\s[AP]M · 4 min · Distance unavailable$/,
         );
         await app.expectText("trips-subtitle", "1 completed trip");
         await app.expectAbsent("trips-row-1");
