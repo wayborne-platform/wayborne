@@ -6,7 +6,8 @@ import type { Scenario } from "../scripts/scenario.ts";
  * one second each by then: 2994.4 m, 1.861 mi, which rounds to 1.9 (a fix a second either side
  * is 1.84 or 1.88, still 1.9). Readings in the next 30 s repeat that fix, which adds nothing, and
  * later ones carry none. The last located sample is in the middle of the route, which the replay
- * geocoder cannot name, so the title is the start alone, as the legacy rule has it.
+ * geocoder cannot name, so the title is the start alone, as the legacy rule has it. The drive
+ * replays with no posted limits (`limits=none`), so the score stays 97.
  */
 export default {
   description:
@@ -17,7 +18,7 @@ export default {
       name: "The drive finishes and Trips shows the distance covered while located",
       run: async (app) => {
         await app.openLink(
-          "wayborne-redo-dev://dev/scenario?drive=synthetic-commute&speed=40&clockAt=2026-11-11T10:00&fault=location-stops&faultAt=160",
+          "wayborne-redo-dev://dev/scenario?drive=synthetic-commute&speed=40&clockAt=2026-11-11T10:00&limits=none&fault=location-stops&faultAt=160",
         );
         await app.waitForText("live-connection", /^Connected\./, 15_000);
         await app.press("trips-tab");

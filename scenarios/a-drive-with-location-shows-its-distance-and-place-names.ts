@@ -7,8 +7,9 @@ import type { Scenario } from "../scripts/scenario.ts";
  * stopped reading is written (the last located sample), and 4387.8 m in all. Either is
  * 2.726 mi, which rounds to 2.7. The first located sample is where the car still stands at the
  * kerb and the last is within 2 m of where it stops, so the replay geocoder names them "Maple
- * Street" and "Harbor Road", and the legacy title joins them with " → ". The score does not
- * move: 97, as in a-finished-drive-shows-its-score-and-events-on-trips.
+ * Street" and "Harbor Road", and the legacy title joins them with " → ". It replays with no
+ * posted limits (`limits=none`), so the score stays 97, and the located hard brake and hard
+ * acceleration make one braking and one acceleration marker: 2 events.
  */
 export default {
   description:
@@ -19,7 +20,7 @@ export default {
       name: "The drive finishes and Trips shows its place-name title and distance",
       run: async (app) => {
         await app.openLink(
-          "wayborne-redo-dev://dev/scenario?drive=synthetic-commute&speed=40&clockAt=2026-11-11T10:00",
+          "wayborne-redo-dev://dev/scenario?drive=synthetic-commute&speed=40&clockAt=2026-11-11T10:00&limits=none",
         );
         await app.waitForText("live-connection", /^Connected\./, 15_000);
         await app.press("trips-tab");
@@ -38,7 +39,7 @@ export default {
         await app.expectText("trip-title", "Maple Street → Harbor Road");
         await app.expectText("trip-quick-stats-duration", "Duration 4 min");
         await app.expectText("trip-quick-stats-distance", "Distance 2.7 mi");
-        await app.expectText("trip-quick-stats-events", "Events 1");
+        await app.expectText("trip-quick-stats-events", "Events 2");
       },
     },
     {

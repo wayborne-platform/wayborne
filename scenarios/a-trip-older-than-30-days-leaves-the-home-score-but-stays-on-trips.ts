@@ -6,7 +6,8 @@ import type { Scenario } from "../scripts/scenario.ts";
  * ends at the replay clock's now, a few minutes after the night drive, so it starts on 15 October
  * and the October trip is out: the score is the night drive's 87, not round((97 + 87) / 2) = 92,
  * and Awareness is round((50 + 100) / 2) = 75. Trips still lists both. The legacy habit trend
- * reads the newest seven trips whatever their age, so it still counts 2.
+ * reads the newest seven trips whatever their age, so it still counts 2. Both drives replay with
+ * no posted limits (`limits=none`), so speed control stays 100 in each.
  */
 export default {
   description:
@@ -15,11 +16,11 @@ export default {
   steps: [
     {
       name: "A 1 October drive finishes",
-      run: (app) => replayDrive(app, "2026-10-01T10:00", 1),
+      run: (app) => replayDrive(app, "2026-10-01T10:00", 1, "none"),
     },
     {
       name: "A 14 November 23:30 drive finishes",
-      run: (app) => replayDrive(app, "2026-11-14T23:30", 2),
+      run: (app) => replayDrive(app, "2026-11-14T23:30", 2, "none"),
     },
     {
       name: "Trips lists both trips, the October one with its score 97",

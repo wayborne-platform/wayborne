@@ -3,7 +3,9 @@ import type { Scenario } from "../scripts/scenario.ts";
 /**
  * A replayed drive reaches the Live tab through the real protocol code. The link starts the
  * synthetic commute at second 30, inside plateau A (28 to 60 s: 72 km/h, 2000 rpm, throttle byte 51),
- * which the screen shows as 45 mph, 2000 and 20.0%.
+ * which the screen shows as 45 mph, 2000 and 20.0%. It replays with no posted limits
+ * (`limits=none`), so the limit cell shows the legacy "--"; live-shows-the-posted-limit-and-how-
+ * far-over-it-the-drive-is covers a known limit.
  */
 export default {
   description:
@@ -13,7 +15,9 @@ export default {
     {
       name: "The dev link opens Live and the adapter connects",
       run: async (app) => {
-        await app.openLink("wayborne-redo-dev://dev/scenario?drive=synthetic-commute&start=30");
+        await app.openLink(
+          "wayborne-redo-dev://dev/scenario?drive=synthetic-commute&start=30&limits=none",
+        );
         await app.waitFor("live-screen");
         await app.waitForText(
           "live-connection",

@@ -6,7 +6,9 @@ import type { Scenario } from "../scripts/scenario.ts";
  * only trip, so Home's rolling score is that trip's: 97, Excellent. The groups are its groups
  * (Speed 93, the rest 100), all at or above 90, so no weakest area and no tip. The trip ran from
  * about drive second 1.6 to 238, and Home rounds minutes down: 3 min (Trips rounds to 4). Its
- * habits are 1 good of 4, and one trip is under the four the trend needs.
+ * habits are 1 good of 4, and one trip is under the four the trend needs. The drive replays with
+ * no posted limits (`limits=none`), so speed control stays 100; posted limits are covered by
+ * a-drive-with-speeding-scores-lower-on-speed-and-lists-its-speeding.
  */
 export default {
   description:
@@ -15,7 +17,7 @@ export default {
   steps: [
     {
       name: "A replayed drive finishes as one trip",
-      run: (app) => replayDrive(app, "2026-11-11T10:00", 1),
+      run: (app) => replayDrive(app, "2026-11-11T10:00", 1, "none"),
     },
     {
       name: "Home shows the trip's score, no weak spot, and its four tiles",
