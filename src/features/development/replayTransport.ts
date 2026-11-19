@@ -21,8 +21,9 @@ type CarCodes =
 /**
  * The cars a dev link picks with `codes=`. `none` is the default: no codes, lamp off. `one` has
  * the lamp on for one stored misfire. `several` lists three codes in each of Modes 03 and 07, so
- * both need a multi-frame reply, with P0420 also permanent. `unlisted` has a maker's code and a
- * generic code the trouble code data set lacks.
+ * both need a multi-frame reply, with P0420 also permanent. `unlisted` has codes without a
+ * hand-written note: a maker's code (P1234), a generic code no table holds (P0999), and a pending
+ * one only the SAE J2012 data set describes (P0036).
  */
 export const carCodes = {
   none: { monitorA: 0x00, stored: [], pending: [], permanent: [] },
@@ -33,7 +34,7 @@ export const carCodes = {
     pending: [0x0442, 0x0455, 0x0301],
     permanent: [0x0420],
   },
-  unlisted: { monitorA: 0x82, stored: [0x1234, 0x0128], pending: [], permanent: [] },
+  unlisted: { monitorA: 0x82, stored: [0x1234, 0x0999], pending: [0x0036], permanent: [] },
   silent: "silent",
 } as const satisfies Record<string, CarCodes>;
 
