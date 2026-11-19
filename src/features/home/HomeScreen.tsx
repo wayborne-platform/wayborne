@@ -184,9 +184,20 @@ function homeDuration(trip: TripSummary) {
 }
 
 /**
+ * Home's events text: "No events", "1 event" or "3 events", counting the trip's clustered speeding
+ * pins only, as the legacy Home did (HomeScreen.tsx, services/dashboardCache.ts badEventsCounts),
+ * even where the Trips row counts more events.
+ */
+function homeEvents(trip: TripSummary) {
+  const count = trip.score.kind === "scored" ? trip.score.speedingEvents : 0;
+  return count > 0 ? `${count} event${count > 1 ? "s" : ""}` : "No events";
+}
+
+/**
  * The newest trips under "Recent trips", with "All trips" opening the Trips tab. Each row opens
- * that trip's screen and reads "Open <title> trip details". `today` is the wall-clock time the
- * trips were read, which "Today" counts from.
+ * that trip's screen and reads "Open <title> trip details", and shows its events text in red, or
+ * "No events" in green. `today` is the wall-clock time the trips were read, which "Today" counts
+ * from.
  */
 function RecentTrips({ trips, today }: { trips: readonly TripSummary[]; today: number }) {
   return (
@@ -232,6 +243,12 @@ function RecentTrips({ trips, today }: { trips: readonly TripSummary[]; today: n
                 {formatWhen(trip.startedAt, new Date(today))} · {homeDuration(trip)}
               </Text>
             </View>
+            <Text
+              testID={`${testID}-events`}
+              className={`text-caption font-semibold tabular-nums ${trip.score.kind === "scored" && trip.score.speedingEvents > 0 ? "text-error-text" : "text-success-text"}`}
+            >
+              {homeEvents(trip)}
+            </Text>
             <Icon name="chevron-right" className="text-icon-sm text-text-muted" />
           </Pressable>
         );
