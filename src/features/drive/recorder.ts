@@ -1,5 +1,13 @@
 import { create } from "zustand";
 import { type AdapterState, watchAdapter } from "@/features/adapter";
+import {
+  type HabitTrend,
+  habitTrend,
+  habitTripLimit,
+  type RollingScore,
+  rollingScore,
+  rollingWindowStart,
+} from "@/features/score";
 import { type Cancel, type Clock, type ClockTime, systemClock } from "@/lib/clock";
 import {
   type Decision,
@@ -15,13 +23,21 @@ import { openTripStorage, type TripSummary } from "./storage";
 export const recentTripLimit = 40;
 
 /**
- * The Trips list as storage last answered. A storage failure is `failed`, never an empty list.
+ * Trips as storage last answered: the Trips list, and Home's rolling score and habit trend,
+ * read together so they never disagree. A storage failure is `failed`, never an empty list.
  * `readAt` is the wall-clock time of that answer, for dating trips relative to today.
  */
 export type TripList =
   | { status: "loading" }
   | { status: "failed"; message: string }
-  | { status: "loaded"; trips: readonly TripSummary[]; total: number; readAt: number };
+  | {
+      status: "loaded";
+      trips: readonly TripSummary[];
+      total: number;
+      rolling: RollingScore;
+      habits: HabitTrend;
+      readAt: number;
+    };
 
 /** The list store. Only the recorder writes it. `retry` reloads after a failure. */
 const useTripListStore = create<{ list: TripList; retry: () => void }>(() => ({
@@ -29,7 +45,10 @@ const useTripListStore = create<{ list: TripList; retry: () => void }>(() => ({
   retry: () => {},
 }));
 
-/** Reads the Trips list in a component. It updates when a trip starts, ends, or gains a minute. */
+/**
+ * Reads the trips in a component: the Trips list and Home's rolling score and habit trend. It
+ * updates when a trip starts, ends, or gains a minute, and when the app opens.
+ */
 export function useTripList() {
   return useTripListStore((store) => store.list);
 }
@@ -96,12 +115,27 @@ function run(restart: () => void): Cancel {
   let cancelCheck: Cancel = () => {};
   let restored = false;
 
+  /**
+   * Reads the list and the stored facts of the trips the rolling score and habit trend may count.
+   * The 30 day window ends at the adapter clock's now, so a replayed drive is judged on its own
+   * timeline.
+   */
   const refresh = () => {
+    const now = clock.now();
     const page = storage.listTrips(recentTripLimit);
+    const scored = storage.scoredTrips(rollingWindowStart(now), habitTripLimit);
     useTripListStore.setState({
-      list: page.ok
-        ? { status: "loaded", ...page.value, readAt: Date.now() }
-        : { status: "failed", message: page.message },
+      list: !page.ok
+        ? { status: "failed", message: page.message }
+        : !scored.ok
+          ? { status: "failed", message: scored.message }
+          : {
+              status: "loaded",
+              ...page.value,
+              rolling: rollingScore(scored.value, now),
+              habits: habitTrend(scored.value),
+              readAt: Date.now(),
+            },
       retry: refresh,
     });
   };

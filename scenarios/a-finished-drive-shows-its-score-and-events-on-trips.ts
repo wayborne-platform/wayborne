@@ -1,7 +1,7 @@
 import type { Scenario } from "../scripts/scenario.ts";
 
 /**
- * The synthetic commute at 10x with the replay clock pinned to Wednesday 11 November 2026,
+ * The synthetic commute at 40x with the replay clock pinned to Wednesday 11 November 2026,
  * 10:00 local, outside night and rush hours. The recorder stores 203 samples; 36 are above
  * 80 mph, so high speed scores 86 and the trip round((100 + 100 + 100 + 86 + 100) / 5) = 97.
  * There are no locations, so no map pins: the hard brake and hard acceleration make the legacy
@@ -9,14 +9,14 @@ import type { Scenario } from "../scripts/scenario.ts";
  */
 export default {
   description:
-    "A dev link replays the synthetic commute at 10x on Wednesday at 10:00. While it records, Trips shows 'Current Trip' with a score chip. When it ends, the row reads 'Unknown route', score 97, 'Nov 11 · 4 min · Distance unavailable', '1 safety event', with the legacy label 'Open Unknown route trip details'.",
+    "A dev link replays the synthetic commute at 40x on Wednesday at 10:00. While it records, Trips shows 'Current Trip' with a score chip. When it ends, the row reads 'Unknown route', score 97, 'Nov 11 · 4 min · Distance unavailable', '1 safety event', with the legacy label 'Open Unknown route trip details'.",
   startsAt: "home-screen",
   steps: [
     {
       name: "While the drive records, Trips shows the current trip with a score so far",
       run: async (app) => {
         await app.openLink(
-          "wayborne-redo-dev://dev/scenario?drive=synthetic-commute&speed=10&clockAt=2026-11-11T10:00",
+          "wayborne-redo-dev://dev/scenario?drive=synthetic-commute&speed=40&clockAt=2026-11-11T10:00",
         );
         await app.waitForText("live-connection", /^Connected\./, 15_000);
         await app.press("trips-tab");

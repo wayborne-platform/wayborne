@@ -1,7 +1,10 @@
 import type { Scenario } from "../scripts/scenario.ts";
 
-/** Replay speed. Slow enough that the relaunch lands mid-drive. */
-const speed = 4;
+/**
+ * Replay speed. Slow enough that the relaunch, about 8 s or 80 drive seconds, ends mid-drive and
+ * inside the grace period.
+ */
+const speed = 10;
 /** The clock origin both links share, set when the drive starts. */
 let clockFrom = 0;
 /** The same dev link before and after the relaunch, pinned to one timeline by `clockFrom`. */
@@ -14,11 +17,11 @@ const link = () =>
  * to the first one's timeline, so the car is where it has got to meanwhile, the adapter is back
  * inside the 3 minute grace period, and the same trip resumes and runs to the end of the drive.
  * The trip spans the drive's last reading (about 238 s in) minus the second the first reading
- * landed on (under 10 s in): 4 minutes.
+ * landed on (under 30 s in): 4 minutes.
  */
 export default {
   description:
-    "Start the synthetic commute at 4x, kill and relaunch the app mid-drive, start the same drive again from where the car has got to, and Trips shows one 4 minute trip, not two.",
+    "Start the synthetic commute at 10x, kill and relaunch the app mid-drive, start the same drive again from where the car has got to, and Trips shows one 4 minute trip, not two.",
   startsAt: "home-screen",
   steps: [
     {

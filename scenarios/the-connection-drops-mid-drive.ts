@@ -1,7 +1,8 @@
 import type { Scenario } from "../scripts/scenario.ts";
 
 /**
- * The replay's connection-drops fault takes the link down at drive second 45, inside plateau A.
+ * The replay's connection-drops fault takes the link down at drive second 45, inside plateau A,
+ * 7.5 s after the drive starts at second 30 at 2x.
  * The panel turns to the legacy app's state for a saved adapter that went out of reach.
  */
 export default {
@@ -13,7 +14,7 @@ export default {
       name: "The drive is connected and reading",
       run: async (app) => {
         await app.openLink(
-          "wayborne-redo-dev://dev/scenario?drive=synthetic-commute&start=30&fault=connection-drops&faultAt=45",
+          "wayborne-redo-dev://dev/scenario?drive=synthetic-commute&speed=2&start=30&fault=connection-drops&faultAt=45",
         );
         await app.waitForText("live-readout-speed", "Speed 45 miles per hour", 15_000);
       },

@@ -1,77 +1,241 @@
-import { Text, View } from "react-native";
+import { router } from "expo-router";
+import { Pressable, Text, View } from "react-native";
+import { retryTripList, type TripSummary, useTripList } from "@/features/drive";
+import type { FactorKey, HabitTrend, RollingScore } from "@/features/score";
+import { formatWhen, tripTitle } from "@/features/trips";
+import { bandStyles } from "@/ui/band";
 import { Icon } from "@/ui/Icon";
 import { ScoreDial } from "@/ui/ScoreDial";
 import { Screen, ScreenTitle } from "@/ui/Screen";
-import { SectionHeading } from "@/ui/SectionHeading";
+import { HabitsPanel } from "./HabitsPanel";
 
-const metrics = ["Speed", "Smooth driving", "Braking", "Awareness"] as const;
+/** The four groups in display order, labelled as the tiles show them (constants/scoring.ts). */
+const metrics = [
+  { key: "speed", label: "Speed" },
+  { key: "smoothDriving", label: "Smooth driving" },
+  { key: "braking", label: "Braking" },
+  { key: "awareness", label: "Awareness" },
+] as const satisfies readonly { key: FactorKey; label: string }[];
+
+/** What the habits panel shows when trips could not be read: its empty state, as the legacy Home does. */
+const emptyHabits: HabitTrend = { tripCount: 0, points: [], rows: [], trend: { kind: "building" } };
+
+/** How many trips Home lists, open or ended (services/dashboardCache.ts). */
+const recentTripCount = 2;
 
 /**
- * The Home tab for a new driver: the score dial waiting for a first drive, the four score metrics
- * with no values yet, and the empty driving habits panel. Rendered by the `app/index.tsx` route.
+ * The Home tab: the rolling safety score with its band, the summary and tip lines, the four group
+ * tiles, the two newest trips, and the driving habits panel. It only reads what the recorder
+ * keeps up to date, so a trip that ends shows here without a refresh. With no trip in the last
+ * 30 days it is the first-run Home. Rendered by the `app/index.tsx` route.
  */
 export function HomeScreen() {
+  const list = useTripList();
+  const rolling = list.status === "loaded" ? list.rolling : null;
   return (
     <Screen testID="home-screen">
       <View className="pt-2 pb-1">
         <ScreenTitle testID="home-title">Home</ScreenTitle>
       </View>
-      <View className="items-center pt-4">
-        <ScoreDial testID="home-score-dial" title="Safety score" size="lg" score={null} />
-        <Text
-          testID="home-score-summary"
-          className="mt-4.5 text-center text-row font-semibold text-text"
+      {list.status === "failed" ? (
+        <Pressable
+          testID="home-score"
+          accessibilityRole="button"
+          onPress={retryTripList}
+          className="items-center pt-2 active:opacity-85"
         >
-          Your score shows up after your first drive.
-        </Text>
-      </View>
-      <MetricPanel />
-      <View testID="home-habits" className="mt-section">
-        <SectionHeading
-          testID="home-habits-heading"
-          title="Driving habits"
-          subtitle="Good and dangerous patterns from recent trips"
-          className="mb-2.5"
-        />
-        <View className="flex-row items-start gap-3 rounded-panel bg-card p-4 shadow-raised">
-          <View className="size-9 items-center justify-center rounded-tile bg-primary-tint">
-            <Icon name="chart-timeline-variant" className="text-icon-sm text-primary" />
-          </View>
-          <View className="min-w-0 flex-1">
-            <Text className="text-row font-semibold text-text">
-              Your habit trend starts after a drive
-            </Text>
-            <Text className="mt-0.5 text-caption text-text-secondary">
-              Wayborne will compare good and dangerous patterns across your scored trips.
-            </Text>
-          </View>
+          <ScoreDial
+            testID="home-score-dial"
+            title="Safety score"
+            size="lg"
+            score={null}
+            pendingIcon="alert-circle-outline"
+          />
+          <Summary text="Score unavailable. Tap to try again." tip={null} />
+        </Pressable>
+      ) : rolling === null || rolling.kind === "none" ? (
+        <View testID="home-score" className="items-center pt-2">
+          <ScoreDial
+            testID="home-score-dial"
+            title="Safety score"
+            size="lg"
+            score={null}
+            pendingIcon={rolling === null ? "progress-clock" : "car-info"}
+          />
+          <Summary
+            text={
+              rolling === null
+                ? "Updating your safety score..."
+                : "Your score shows up after your first drive."
+            }
+            tip={null}
+          />
         </View>
-      </View>
+      ) : (
+        <View testID="home-score" className="items-center pt-2">
+          <ScoreDial
+            testID="home-score-dial"
+            title="Safety score"
+            size="lg"
+            score={rolling.score}
+            band={rolling.band}
+          />
+          <Summary text={rolling.summary} tip={rolling.tip} />
+        </View>
+      )}
+      <MetricPanel rolling={rolling} unavailable={list.status === "failed"} />
+      {list.status === "loaded" && list.trips.length > 0 ? (
+        <RecentTrips trips={list.trips.slice(0, recentTripCount)} today={list.readAt} />
+      ) : null}
+      <HabitsPanel
+        habits={
+          list.status === "loading" ? null : list.status === "loaded" ? list.habits : emptyHabits
+        }
+        today={list.status === "loaded" ? list.readAt : 0}
+      />
     </Screen>
   );
 }
 
-/** The four score metrics in one raised panel, two by two, split by hairlines. No values yet. */
-function MetricPanel() {
+/** The line under the dial, and the weakest group's tip under it when there is one. */
+function Summary({ text, tip }: { text: string; tip: string | null }) {
+  return (
+    <>
+      <Text
+        testID="home-score-summary"
+        className="mt-4.5 text-center text-row font-semibold text-text"
+      >
+        {text}
+      </Text>
+      {tip === null ? null : (
+        <Text testID="home-score-tip" className="mt-1 text-center text-body text-text-secondary">
+          {tip}
+        </Text>
+      )}
+    </>
+  );
+}
+
+/**
+ * The four groups in one raised panel, two by two, split by hairlines: the score over a bar in
+ * its band colour, at least 4% wide. Only the weakest group's number is coloured. Without a score
+ * the values are "--" and screen readers hear "Pending", or "Unavailable" after a failed read.
+ */
+function MetricPanel({
+  rolling,
+  unavailable,
+}: {
+  rolling: RollingScore | null;
+  unavailable: boolean;
+}) {
+  const scored = rolling?.kind === "scored" ? rolling : null;
   return (
     <View
       testID="home-metrics"
       className="mt-5 flex-row flex-wrap overflow-hidden rounded-panel-lg bg-card shadow-raised"
     >
-      {metrics.map((label, index) => (
-        <View
-          key={label}
-          accessible
-          accessibilityLabel={`${label} Pending`}
-          className={`w-1/2 border-border px-panel pt-3 pb-3.5 ${index % 2 === 1 ? "border-l-hairline" : ""} ${index >= 2 ? "border-t-hairline" : ""}`}
+      {metrics.map(({ key, label }, index) => {
+        const factor = scored?.factors.find((candidate) => candidate.key === key) ?? null;
+        const weakest = scored?.weakest === key;
+        return (
+          <View
+            key={key}
+            testID={`home-metric-${key}`}
+            accessible
+            accessibilityLabel={`${label} ${factor?.score ?? (unavailable ? "Unavailable" : "Pending")}`}
+            className={`w-1/2 border-border px-panel pt-3 pb-3.5 ${index % 2 === 1 ? "border-l-hairline" : ""} ${index >= 2 ? "border-t-hairline" : ""}`}
+          >
+            <Text numberOfLines={1} className="text-caption font-semibold text-text-secondary">
+              {label}
+            </Text>
+            <Text
+              className={`mt-0.5 text-value-lg tabular-nums ${factor === null ? "text-text-muted" : weakest ? "text-error-text" : "text-text"}`}
+            >
+              {factor?.score ?? "--"}
+            </Text>
+            <View className="mt-2.5 h-1.5 overflow-hidden rounded-track bg-surface shadow-inset">
+              {factor === null ? null : (
+                <View
+                  className={`h-1.5 rounded-track ${bandStyles[factor.band.name].bar}`}
+                  style={{ width: `${Math.max(4, factor.score)}%` }}
+                />
+              )}
+            </View>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+/**
+ * A trip's length as Home words it: whole minutes rounded down, seconds under a minute, and
+ * "Ongoing" while it is open (screens/HomeScreen.tsx formatTripDuration). The Trips list rounds
+ * instead, so a 3 min 57 s trip reads "3 min" here and "4 min" there, as in the legacy app.
+ */
+function homeDuration(trip: TripSummary) {
+  if (trip.status === "open") return "Ongoing";
+  const ms = trip.endedAt - trip.startedAt;
+  if (ms < 0) return "Unknown";
+  const minutes = Math.floor(ms / 60_000);
+  if (minutes < 1) return `${Math.floor(ms / 1000)} sec`;
+  if (minutes < 60) return `${minutes} min`;
+  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+}
+
+/**
+ * The newest trips under "Recent trips", with "All trips" opening the Trips tab. Each row opens
+ * that trip's screen and reads "Open <title> trip details". `today` is the wall-clock time the
+ * trips were read, which "Today" counts from.
+ */
+function RecentTrips({ trips, today }: { trips: readonly TripSummary[]; today: number }) {
+  return (
+    <View testID="home-recent-trips" className="mt-7">
+      <View className="mb-1 flex-row items-baseline justify-between">
+        <Text accessibilityRole="header" className="text-section text-text">
+          Recent trips
+        </Text>
+        <Pressable
+          testID="home-all-trips"
+          accessibilityRole="button"
+          hitSlop={8}
+          onPress={() => router.navigate("/trips")}
+          className="active:opacity-60"
         >
-          <Text numberOfLines={1} className="text-caption font-semibold text-text-secondary">
-            {label}
-          </Text>
-          <Text className="mt-0.5 text-value-lg tabular-nums text-text-muted">--</Text>
-          <View className="mt-2.5 h-1.5 overflow-hidden rounded-track bg-surface shadow-inset" />
-        </View>
-      ))}
+          <Text className="text-body font-semibold text-primary">All trips</Text>
+        </Pressable>
+      </View>
+      {trips.map((trip, index) => {
+        const title = tripTitle(trip);
+        const testID = `home-recent-trip-${index}`;
+        return (
+          <Pressable
+            key={trip.id}
+            testID={testID}
+            accessibilityRole="button"
+            accessibilityLabel={`Open ${title} trip details`}
+            onPress={() => router.push({ pathname: "/trip/[id]", params: { id: trip.id } })}
+            className={`min-h-16 flex-row items-center gap-3 border-border py-3 active:opacity-60 ${index > 0 ? "border-t-hairline" : ""}`}
+          >
+            <View className="min-w-0 flex-1">
+              <Text
+                testID={`${testID}-title`}
+                numberOfLines={1}
+                className="text-row font-semibold text-text"
+              >
+                {title}
+              </Text>
+              <Text
+                testID={`${testID}-facts`}
+                className="mt-0.5 text-caption tabular-nums text-text-secondary"
+              >
+                {formatWhen(trip.startedAt, new Date(today))} · {homeDuration(trip)}
+              </Text>
+            </View>
+            <Icon name="chevron-right" className="text-icon-sm text-text-muted" />
+          </Pressable>
+        );
+      })}
     </View>
   );
 }

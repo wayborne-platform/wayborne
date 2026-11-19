@@ -8,14 +8,14 @@ import type { Scenario } from "../scripts/scenario.ts";
  */
 export default {
   description:
-    "The synthetic commute at 10x on Saturday at 23:30 scores 87 on Trips with '1 safety event'. Its trip screen reads 'Trip score 87, Good' with Awareness at 75, and coaching adds 'Treat night drives as higher risk'.",
+    "The synthetic commute at 40x on Saturday at 23:30 scores 87 on Trips with '1 safety event'. Its trip screen reads 'Trip score 87, Good' with Awareness at 75, and coaching adds 'Treat night drives as higher risk'.",
   startsAt: "home-screen",
   steps: [
     {
       name: "A night drive finishes with score 87",
       run: async (app) => {
         await app.openLink(
-          "wayborne-redo-dev://dev/scenario?drive=synthetic-commute&speed=10&clockAt=2026-11-14T23:30",
+          "wayborne-redo-dev://dev/scenario?drive=synthetic-commute&speed=40&clockAt=2026-11-14T23:30",
         );
         await app.waitForText("live-connection", /^Connected\./, 15_000);
         await app.press("trips-tab");

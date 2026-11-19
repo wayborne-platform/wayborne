@@ -66,6 +66,12 @@
   --color-band-fair: #f5a623;
   --color-band-weak: #f2711c;
   --color-band-poor: #e5484d;
+  /* The band fills at the legacy `24` alpha, behind the band word on Home's dial. */
+  --color-band-excellent-tint: #30b86824;
+  --color-band-good-tint: #84c13a24;
+  --color-band-fair-tint: #f5a62324;
+  --color-band-weak-tint: #f2711c24;
+  --color-band-poor-tint: #e5484d24;
 
   --shadow-*: initial;
   --inset-shadow-*: initial;
@@ -92,8 +98,9 @@
   --spacing-dial-sm: 124px;
   --spacing-dial-sm-groove: 112px;
   --spacing-dial-sm-puck: 84px;
-  /* Live speed chart height. */
+  /* Live speed chart height, and Home's habit chart. */
   --spacing-chart: 220px;
+  --spacing-habit-chart: 128px;
 
   /* Type roles (size / line height / weight). Weight on a role is its default; `font-*` overrides it. */
   --text-title: 34px;
@@ -123,6 +130,13 @@
   --text-dial-sm--line-height: 38.64px;
   --text-dial-sm--font-weight: 700;
   --tracking-dial-sm: -1.008px;
+  /* The number in Home's dial, on the same proportions of its 142 puck. */
+  --text-dial: 56.8px;
+  --text-dial--line-height: 65.32px;
+  --text-dial--font-weight: 700;
+  --tracking-dial: -1.704px;
+  /* The band word in Home's dial pill. */
+  --tracking-label: 0.2px;
   --text-tab: 10px;
 
   /* Icon glyph sizes. Icons are font glyphs, so these are `text-*` sizes too. */
@@ -130,11 +144,13 @@
   --text-icon-sm: 20px;
   --text-icon-md: 22px;
   --text-icon-lg: 24px;
+  --text-icon-trend: 23px;
   --text-icon-dial: 31px;
   --text-icon-state: 42px;
 
   /* Radii. Circles use `rounded-full`. */
   --radius-track: 3px;
+  --radius-bar: 6px;
   --radius-tile: 10px;
   --radius-button: 14px;
   --radius-panel: 20px;

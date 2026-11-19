@@ -8,8 +8,10 @@ import {
   isScore,
   type Score,
   type ScoringInput,
+  type StoredTripFacts,
   scoreFormulaVersion,
   scoreTrip,
+  storedFactsOf,
   type TripScore,
   toMph,
 } from "@/features/score";
@@ -60,6 +62,39 @@ const migrations = [
     score INTEGER CHECK (score BETWEEN 1 AND 100),
     event_count INTEGER CHECK (event_count >= 0),
     CHECK ((score IS NULL) = (event_count IS NULL))
+  ) STRICT;`,
+  // What Home's rolling score and habit trend read of each ended trip, so they never read
+  // samples: the six sub-scores, the speeding time and phone pickups the summary line can cite,
+  // and each habit's outcome (null when the trip could not judge it). The old rows are dropped,
+  // not copied: opening the database rescores every ended trip that has no row.
+  `DROP TABLE trip_score;
+  CREATE TABLE trip_score (
+    trip_id TEXT PRIMARY KEY NOT NULL REFERENCES trip (id),
+    formula_version INTEGER NOT NULL,
+    speeding_threshold_mph REAL NOT NULL,
+    score INTEGER CHECK (score BETWEEN 1 AND 100),
+    event_count INTEGER CHECK (event_count >= 0),
+    speed_control INTEGER CHECK (speed_control BETWEEN 1 AND 100),
+    acceleration INTEGER CHECK (acceleration BETWEEN 1 AND 100),
+    braking INTEGER CHECK (braking BETWEEN 1 AND 100),
+    high_speed INTEGER CHECK (high_speed BETWEEN 1 AND 100),
+    time_of_day INTEGER CHECK (time_of_day BETWEEN 1 AND 100),
+    distraction INTEGER CHECK (distraction BETWEEN 1 AND 100),
+    speeding_seconds REAL CHECK (speeding_seconds >= 0),
+    phone_pickups INTEGER CHECK (phone_pickups >= 0),
+    habit_speed TEXT CHECK (habit_speed IN ('good', 'dangerous')),
+    habit_acceleration TEXT CHECK (habit_acceleration IN ('good', 'dangerous')),
+    habit_braking TEXT CHECK (habit_braking IN ('good', 'dangerous')),
+    habit_focus TEXT CHECK (habit_focus IN ('good', 'dangerous')),
+    CHECK ((score IS NULL) = (event_count IS NULL)
+      AND (score IS NULL) = (speed_control IS NULL)
+      AND (score IS NULL) = (acceleration IS NULL)
+      AND (score IS NULL) = (braking IS NULL)
+      AND (score IS NULL) = (high_speed IS NULL)
+      AND (score IS NULL) = (time_of_day IS NULL)
+      AND (score IS NULL) = (distraction IS NULL)
+      AND (score IS NULL) = (speeding_seconds IS NULL)
+      AND (score IS NULL) = (phone_pickups IS NULL))
   ) STRICT;`,
 ] as const;
 
@@ -137,6 +172,47 @@ const tripRow = z.object({
 });
 type TripRow = z.infer<typeof tripRow>;
 
+const habitOutcome = z.enum(["good", "dangerous"]).nullable();
+
+/** An ended trip's stored facts under the current formula, parsed for the rolling score. */
+const factsRow = z
+  .object({
+    started_at: clockTime,
+    score,
+    speed_control: score,
+    acceleration: score,
+    braking: score,
+    high_speed: score,
+    time_of_day: score,
+    distraction: score,
+    speeding_seconds: z.number().nonnegative(),
+    phone_pickups: z.number().int().nonnegative(),
+    habit_speed: habitOutcome,
+    habit_acceleration: habitOutcome,
+    habit_braking: habitOutcome,
+    habit_focus: habitOutcome,
+  })
+  .transform((row): StoredTripFacts => ({
+    startedAt: row.started_at,
+    score: row.score,
+    subScores: {
+      speedControl: row.speed_control,
+      acceleration: row.acceleration,
+      braking: row.braking,
+      highSpeed: row.high_speed,
+      timeOfDay: row.time_of_day,
+      distraction: row.distraction,
+    },
+    speedingSeconds: row.speeding_seconds,
+    phonePickups: row.phone_pickups,
+    habits: {
+      speed: row.habit_speed,
+      acceleration: row.habit_acceleration,
+      braking: row.habit_braking,
+      focus: row.habit_focus,
+    },
+  }));
+
 /** Selects trip rows joined with the score computed under the current formula and threshold. */
 const tripRowsSql = `SELECT trip.id, trip.adapter, trip.started_at, trip.last_sample_at, trip.ended_at,
     trip.utc_offset_minutes, s.formula_version AS scored_by, s.score, s.event_count
@@ -201,21 +277,39 @@ function listed(tripScore: TripScore): ListedScore {
       };
 }
 
-/** Computes an ended trip's score from its samples and stores it under the current version. */
+/**
+ * Computes an ended trip's score from its samples and stores it under the current version, with
+ * the facts Home reads. An unscored trip stores nulls.
+ */
 function storeScore(db: SQLiteDatabase, id: TripId) {
   const row = z
     .object({ utc_offset_minutes: z.number().int().nullable() })
     .parse(db.getFirstSync("SELECT utc_offset_minutes FROM trip WHERE id = ?", id));
-  const facts = listed(scoreTrip(scoringInput(db, id, row.utc_offset_minutes)));
+  const tripScore = scoreTrip(scoringInput(db, id, row.utc_offset_minutes));
+  const facts = tripScore.kind === "scored" ? storedFactsOf(tripScore) : null;
   db.runSync(
     `INSERT OR REPLACE INTO trip_score
-       (trip_id, formula_version, speeding_threshold_mph, score, event_count)
-     VALUES (?, ?, ?, ?, ?)`,
+       (trip_id, formula_version, speeding_threshold_mph, score, event_count, speed_control,
+        acceleration, braking, high_speed, time_of_day, distraction, speeding_seconds,
+        phone_pickups, habit_speed, habit_acceleration, habit_braking, habit_focus)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     id,
     scoreFormulaVersion,
     defaultSpeedingThreshold,
-    facts.kind === "scored" ? facts.score : null,
-    facts.kind === "scored" ? facts.eventCount : null,
+    facts?.score ?? null,
+    tripScore.kind === "scored" ? tripScore.events.count : null,
+    facts?.subScores.speedControl ?? null,
+    facts?.subScores.acceleration ?? null,
+    facts?.subScores.braking ?? null,
+    facts?.subScores.highSpeed ?? null,
+    facts?.subScores.timeOfDay ?? null,
+    facts?.subScores.distraction ?? null,
+    facts?.speedingSeconds ?? null,
+    facts?.phonePickups ?? null,
+    facts?.habits.speed ?? null,
+    facts?.habits.acceleration ?? null,
+    facts?.habits.braking ?? null,
+    facts?.habits.focus ?? null,
   );
 }
 
@@ -327,6 +421,11 @@ type TripStorage = {
   listTrips: (limit: number) => Stored<TripPage>;
   /** One trip and its scoring input, or null when no trip has this id. */
   readTrip: (id: TripId) => Stored<StoredTrip | null>;
+  /**
+   * The stored facts of every ended, scored trip that started at or after `since`, and of the
+   * `newest` latest ended ones, newest first. Reads no samples.
+   */
+  scoredTrips: (since: number, newest: number) => Stored<readonly StoredTripFacts[]>;
 };
 
 /** The database once it opened. A failed open is not kept, so the next call tries again. */
@@ -379,6 +478,27 @@ export function openTripStorage(): Stored<TripStorage> {
             input: scoringInput(db, row.id, row.utc_offset_minutes),
           };
         }),
+      scoredTrips: (since, newest) =>
+        attempt(() =>
+          z.array(factsRow).parse(
+            db.getAllSync(
+              `SELECT trip.started_at, s.score, s.speed_control, s.acceleration, s.braking,
+                 s.high_speed, s.time_of_day, s.distraction, s.speeding_seconds, s.phone_pickups,
+                 s.habit_speed, s.habit_acceleration, s.habit_braking, s.habit_focus
+               FROM trip JOIN trip_score s ON s.trip_id = trip.id
+               WHERE trip.ended_at IS NOT NULL AND s.score IS NOT NULL
+                 AND s.formula_version = ? AND s.speeding_threshold_mph = ?
+                 AND (trip.started_at >= ? OR trip.id IN (
+                   SELECT id FROM trip WHERE ended_at IS NOT NULL
+                   ORDER BY started_at DESC LIMIT ?))
+               ORDER BY trip.started_at DESC`,
+              scoreFormulaVersion,
+              defaultSpeedingThreshold,
+              since,
+              newest,
+            ),
+          ),
+        ),
     };
   });
   if (result.ok) opened = result.value;

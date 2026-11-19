@@ -6,13 +6,13 @@ const shownBeforeRestart = { facts: "", score: "", events: "" };
 /** A finished trip and its stored score are in storage, so a relaunched app lists the same row, word for word. */
 export default {
   description:
-    "Record the synthetic commute at 10x until Trips shows one finished 4 minute trip, kill and relaunch the app, and Trips shows the same row, score and events line, and '1 completed trip'.",
+    "Record the synthetic commute at 40x until Trips shows one finished 4 minute trip, kill and relaunch the app, and Trips shows the same row, score and events line, and '1 completed trip'.",
   startsAt: "home-screen",
   steps: [
     {
       name: "A replayed drive finishes as one trip",
       run: async (app) => {
-        await app.openLink("wayborne-redo-dev://dev/scenario?drive=synthetic-commute&speed=10");
+        await app.openLink("wayborne-redo-dev://dev/scenario?drive=synthetic-commute&speed=40");
         await app.waitForText("live-connection", /^Connected\./, 15_000);
         await app.press("trips-tab");
         await app.waitForText("trips-row-0-title", "Unknown route", 90_000);
