@@ -1,5 +1,6 @@
 import { create } from "zustand";
-import { type AdapterState, watchAdapter } from "@/features/adapter";
+import { type AdapterState, type Reading, watchAdapter } from "@/features/adapter";
+import { type Fix, watchLocation } from "@/features/location";
 import {
   type HabitTrend,
   habitTrend,
@@ -17,6 +18,7 @@ import {
   type TripEvent,
   type TripState,
 } from "./lifecycle";
+import { resolvePendingPlaces } from "./places";
 import { openTripStorage, type TripSummary } from "./storage";
 
 /** How many trips the list shows, as the legacy app does. */
@@ -77,11 +79,34 @@ function listKey(state: TripState) {
   return `${id} ${wholeMinutes(startedAt, lastSampleAt)}`;
 }
 
-/** The lifecycle event an adapter state is, if any. */
-function eventFor(adapter: AdapterState): TripEvent | null {
+/**
+ * The oldest a fix may be and still place a reading. The legacy app stamped every reading with
+ * the latest fix however old it was; its foreground watch delivers one every 10 s or 10 m, so
+ * three missed fixes mean the position is no longer where the car is.
+ */
+const fixFreshMs = 30_000;
+
+/**
+ * Where the car was for a reading: the latest fix when it came at or before the reading and is
+ * at most 30 s older, else null. A repeated stale fix adds no distance, so this only decides
+ * which samples carry a position.
+ */
+function positionAt(reading: Reading, fix: Fix | null) {
+  if (fix === null) return null;
+  const age = reading.receivedAt - fix.at;
+  return age >= 0 && age <= fixFreshMs ? fix.position : null;
+}
+
+/** The lifecycle event an adapter state is, if any, with the reading paired with `fix`. */
+function eventFor(adapter: AdapterState, fix: Fix | null): TripEvent | null {
   switch (adapter.status) {
     case "ready":
-      return { type: "reading", adapter: adapter.adapter, reading: adapter.reading };
+      return {
+        type: "reading",
+        adapter: adapter.adapter,
+        reading: adapter.reading,
+        position: positionAt(adapter.reading, fix),
+      };
     case "lost":
     case "disconnected":
       return { type: "adapter-gone" };
@@ -114,6 +139,12 @@ function run(restart: () => void): Cancel {
   let clock: Clock = systemClock;
   let cancelCheck: Cancel = () => {};
   let restored = false;
+  let stopped = false;
+  /** The running location watch and the clock it stamps on, while a trip records. */
+  let location: { stop: Cancel; clock: Clock } | null = null;
+  let latestFix: Fix | null = null;
+  /** Whether a place pass runs, and whether another was asked for meanwhile. */
+  let naming: "idle" | "running" | "again" = "idle";
 
   /**
    * Reads the list and the stored facts of the trips the rolling score and habit trend may count.
@@ -153,6 +184,48 @@ function run(restart: () => void): Cancel {
   };
 
   /**
+   * Watches location exactly while a trip records, on the current clock, and forgets the last
+   * fix when it stops, so a fix never outlives the drive it came from.
+   */
+  const followLocation = () => {
+    const wanted = state.status === "recording";
+    if (location && (!wanted || location.clock !== clock)) {
+      location.stop();
+      location = null;
+      latestFix = null;
+    }
+    if (wanted && !location)
+      location = {
+        stop: watchLocation(clock, (fix) => {
+          latestFix = fix;
+        }),
+        clock,
+      };
+  };
+
+  /**
+   * Names the places of ended trips in the background, one pass at a time, and shows the list
+   * again when a pass stored any. Asked again mid-pass, it runs once more after.
+   */
+  const nameTrips = () => {
+    if (naming !== "idle") {
+      naming = "again";
+      return;
+    }
+    naming = "running";
+    void resolvePendingPlaces(storage)
+      .then((stored) => {
+        if (stored > 0 && !stopped) refresh();
+      })
+      .catch((error: unknown) => console.warn("Could not name trips:", error))
+      .finally(() => {
+        const again = naming === "again";
+        naming = "idle";
+        if (again && !stopped) nameTrips();
+      });
+  };
+
+  /**
    * Writes a decision, then adopts its state. When the writes fail, the state stays where storage
    * is, and the list shows the failure.
    */
@@ -172,7 +245,9 @@ function run(restart: () => void): Cancel {
     const shown = listKey(state);
     state = decision.state;
     armCheck();
+    followLocation();
     if (listKey(state) !== shown) refresh();
+    if (decision.writes.some(({ kind }) => kind === "end")) nameTrips();
   }
 
   const unwatch = watchAdapter((adapter, adapterClock) => {
@@ -182,22 +257,30 @@ function run(restart: () => void): Cancel {
       restored = true;
       commit(() => restore(state, clock.now()));
       refresh();
-    } else if (clockChanged) armCheck();
-    const event = eventFor(adapter);
+      nameTrips();
+    } else if (clockChanged) {
+      armCheck();
+      followLocation();
+    }
+    const event = eventFor(adapter, latestFix);
     if (event) commit(() => decide(state, event, storage.mintTripId));
   });
 
   return () => {
+    stopped = true;
     unwatch();
     cancelCheck();
+    location?.stop();
   };
 }
 
 /**
  * Starts the one trip recorder: opens trip storage, settles the trip left open by the last run
  * (resumes it or closes it by the lifecycle rules), then follows the adapter session and records
- * every reading until the returned function stops it. It is the only writer of trips and samples.
- * Call it once at app start; nothing happens on import.
+ * every reading until the returned function stops it. It is the only writer of trips and samples,
+ * and the only owner of the location watch, which runs only while a trip records. Each reading
+ * carries the latest fresh fix. After a trip ends, and at start, it names the start and end
+ * places of ended trips in the background. Call it once at app start; nothing happens on import.
  */
 export function startTripRecorder(): Cancel {
   let stop: Cancel = () => {};
