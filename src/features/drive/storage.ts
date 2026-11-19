@@ -1,7 +1,15 @@
 import { openDatabaseSync, type SQLiteDatabase } from "expo-sqlite";
 import { z } from "zod";
 import { speedInMph } from "@/features/adapter";
-import { isMiles, type Miles, type Position, toPosition, tripDistance } from "@/features/location";
+import {
+  isMiles,
+  isPostedMph,
+  type Miles,
+  type Position,
+  type PostedMph,
+  toPosition,
+  tripDistance,
+} from "@/features/location";
 import {
   type Band,
   bandOf,
@@ -113,6 +121,12 @@ const migrations = [
   ALTER TABLE trip_score ADD COLUMN facts_version INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE trip_score ADD COLUMN distance_miles REAL CHECK (distance_miles >= 0);
   CREATE TABLE place_name (key TEXT PRIMARY KEY NOT NULL, name TEXT) STRICT;`,
+  // The posted limit at each sample's position, or null when none was known there. Each ended
+  // trip's speeding events (clustered speeding pins), which Home's recent rows count; null on
+  // rows from before this migration, which the formula version bump rescores.
+  `ALTER TABLE sample ADD COLUMN speed_limit_mph INTEGER
+    CHECK (speed_limit_mph BETWEEN 5 AND 85 AND speed_limit_mph % 5 = 0);
+  ALTER TABLE trip_score ADD COLUMN speeding_events INTEGER CHECK (speeding_events >= 0);`,
 ] as const;
 
 /**
@@ -121,10 +135,13 @@ const migrations = [
  */
 const factsVersion = 1;
 
-/** What the Trips list shows of a trip's score: the chip, its band, and the events line. */
+/**
+ * What the lists show of a trip's score: the chip, its band, the Trips events line
+ * (`eventCount`), and Home's events text (`speedingEvents`).
+ */
 type ListedScore =
   | { kind: "unscored" }
-  | { kind: "scored"; score: Score; band: Band; eventCount: number };
+  | { kind: "scored"; score: Score; band: Band; eventCount: number; speedingEvents: number };
 
 /**
  * The place names a trip's title is built from. `pending` until the recorder has looked them up
@@ -171,11 +188,13 @@ const score = z.custom<Score>((value) => typeof value === "number" && isScore(va
 const versionRow = z.object({ user_version: z.number().int().nonnegative() });
 const idRow = z.object({ id: tripId });
 const countRow = z.object({ total: z.number().int().nonnegative() });
+const postedMph = z.custom<PostedMph>((value) => typeof value === "number" && isPostedMph(value));
 const sampleRow = z.object({
   at: clockTime,
   speed_kmh: z.number().int().nonnegative(),
   latitude: z.number().nullable(),
   longitude: z.number().nullable(),
+  speed_limit_mph: postedMph.nullable(),
 });
 
 /** A stored latitude and longitude as a position. Both null is a sample without a fix. */
@@ -225,6 +244,7 @@ const tripRow = z.object({
   scored_by: z.number().int().nullable(),
   score: score.nullable(),
   event_count: z.number().int().nonnegative().nullable(),
+  speeding_events: z.number().int().nonnegative().nullable(),
   distance_miles: miles.nullable(),
   start_place: z.string().nullable(),
   end_place: z.string().nullable(),
@@ -289,7 +309,7 @@ const factsRow = z
 /** Selects trip rows joined with the facts stored under the current versions and threshold. */
 const tripRowsSql = `SELECT trip.id, trip.adapter, trip.started_at, trip.last_sample_at, trip.ended_at,
     trip.utc_offset_minutes, trip.start_place, trip.end_place, trip.places_resolved,
-    s.formula_version AS scored_by, s.score, s.event_count, s.distance_miles
+    s.formula_version AS scored_by, s.score, s.event_count, s.speeding_events, s.distance_miles
   FROM trip LEFT JOIN trip_score s ON s.trip_id = trip.id
     AND s.formula_version = ${scoreFormulaVersion}
     AND s.facts_version = ${factsVersion}
@@ -320,31 +340,32 @@ function migrate(db: SQLiteDatabase) {
 }
 
 /**
- * What a trip's score and distance are computed from, read from its samples in order. No posted
- * limits and no phone-handling detection exist yet, so every sample has no limit and there are
- * no phone events: the score treats both as absent, the way the legacy formulas treat a trip
- * without them. The score always uses the OBD speed, which every sample has.
+ * What a trip's score and distance are computed from, read from its samples in order: each
+ * sample's OBD speed, position and posted limit. No phone-handling detection exists yet, so there
+ * are no phone events, which the score treats as the legacy formulas treat a trip without them.
  */
 function readSamples(db: SQLiteDatabase, id: TripId, utcOffsetMinutes: number | null) {
-  const samples = z
+  const rows = z
     .array(sampleRow)
     .parse(
       db.getAllSync(
-        "SELECT at, speed_kmh, latitude, longitude FROM sample WHERE trip_id = ? ORDER BY seq",
+        "SELECT at, speed_kmh, latitude, longitude, speed_limit_mph FROM sample WHERE trip_id = ? ORDER BY seq",
         id,
       ),
     );
+  const samples = rows.map((row) => ({
+    at: row.at,
+    speed: toMph(speedInMph({ kmh: row.speed_kmh })),
+    speedLimit: row.speed_limit_mph === null ? null : toMph(row.speed_limit_mph),
+    position: positionColumns.parse(row),
+  }));
   const input = {
-    samples: samples.map((row) => ({
-      at: row.at,
-      speed: toMph(speedInMph({ kmh: row.speed_kmh })),
-      speedLimit: null,
-    })),
+    samples,
     phoneEvents: [],
     utcOffsetMinutes,
     speedingThreshold: defaultSpeedingThreshold,
   } satisfies ScoringInput;
-  const positions = samples.flatMap((row) => positionColumns.parse(row) ?? []);
+  const positions = samples.flatMap(({ position }) => position ?? []);
   return { input, distance: tripDistance(positions) };
 }
 
@@ -357,6 +378,7 @@ function listed(tripScore: TripScore): ListedScore {
         score: tripScore.score,
         band: tripScore.band,
         eventCount: tripScore.events.count,
+        speedingEvents: tripScore.events.speedingEvents,
       };
 }
 
@@ -374,10 +396,10 @@ function storeScore(db: SQLiteDatabase, id: TripId) {
   db.runSync(
     `INSERT OR REPLACE INTO trip_score
        (trip_id, formula_version, facts_version, speeding_threshold_mph, distance_miles, score,
-        event_count, speed_control, acceleration, braking, high_speed, time_of_day, distraction,
-        speeding_seconds, phone_pickups, habit_speed, habit_acceleration, habit_braking,
-        habit_focus)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        event_count, speeding_events, speed_control, acceleration, braking, high_speed,
+        time_of_day, distraction, speeding_seconds, phone_pickups, habit_speed,
+        habit_acceleration, habit_braking, habit_focus)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     id,
     scoreFormulaVersion,
     factsVersion,
@@ -385,6 +407,7 @@ function storeScore(db: SQLiteDatabase, id: TripId) {
     distance,
     facts?.score ?? null,
     tripScore.kind === "scored" ? tripScore.events.count : null,
+    tripScore.kind === "scored" ? tripScore.events.speedingEvents : null,
     facts?.subScores.speedControl ?? null,
     facts?.subScores.acceleration ?? null,
     facts?.subScores.braking ?? null,
@@ -424,13 +447,14 @@ function storedOf(row: TripRow): ListedFacts | null {
   if (row.scored_by === null) return null;
   return {
     score:
-      row.score === null || row.event_count === null
+      row.score === null || row.event_count === null || row.speeding_events === null
         ? { kind: "unscored" }
         : {
             kind: "scored",
             score: row.score,
             band: bandOf(row.score),
             eventCount: row.event_count,
+            speedingEvents: row.speeding_events,
           },
     distance: row.distance_miles,
   };
@@ -506,8 +530,9 @@ function write(db: SQLiteDatabase, change: TripWrite) {
 /** Appends a sample as its trip's next sequence number. */
 function insertSample(db: SQLiteDatabase, id: TripId, sample: Sample) {
   db.runSync(
-    `INSERT INTO sample (trip_id, seq, at, speed_kmh, rpm, throttle_percent, latitude, longitude)
-     VALUES (?, (SELECT COALESCE(MAX(seq), -1) + 1 FROM sample WHERE trip_id = ?), ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO sample
+       (trip_id, seq, at, speed_kmh, rpm, throttle_percent, latitude, longitude, speed_limit_mph)
+     VALUES (?, (SELECT COALESCE(MAX(seq), -1) + 1 FROM sample WHERE trip_id = ?), ?, ?, ?, ?, ?, ?, ?)`,
     id,
     id,
     sample.at,
@@ -516,6 +541,7 @@ function insertSample(db: SQLiteDatabase, id: TripId, sample: Sample) {
     sample.throttlePercent,
     sample.position?.latitude ?? null,
     sample.position?.longitude ?? null,
+    sample.speedLimit,
   );
 }
 
