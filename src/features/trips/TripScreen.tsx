@@ -12,7 +12,7 @@ import { SectionHeading } from "@/ui/SectionHeading";
 import { StatGrid } from "@/ui/StatGrid";
 import {
   deductionTime,
-  distanceUnavailable,
+  formatDistance,
   formatDuration,
   formatPercent,
   formatPoints,
@@ -114,7 +114,7 @@ function TripBody({ detail }: { detail: Extract<TripDetail, { status: "found" }>
   const { trip, score } = detail;
   const tiles = [
     { id: "duration", label: "Duration", value: formatDuration(tripDurationMinutes(trip)) },
-    { id: "distance", label: "Distance", value: distanceUnavailable },
+    { id: "distance", label: "Distance", value: formatDistance(trip.distance) },
     ...(score.kind === "scored"
       ? [{ id: "events", label: "Events", value: String(score.events.count) }]
       : []),

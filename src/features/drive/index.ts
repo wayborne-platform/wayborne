@@ -5,5 +5,5 @@ export {
   tripDurationMinutes,
   useTripList,
 } from "./recorder";
-export type { TripSummary } from "./storage";
+export type { TripPlaces, TripSummary } from "./storage";
 export { loadTripDetail, type TripDetail } from "./tripDetail";

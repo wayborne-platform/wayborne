@@ -1,23 +1,13 @@
 import type { DongleTransport, TransportEvents } from "@/features/adapter";
-import type { Cancel, Clock, ClockTime } from "@/lib/clock";
+import type { Cancel } from "@/lib/clock";
 import type { DriveSample, DriveTimeline } from "../../../fixtures/drives/drive";
-
-/** A scripted failure, selected by name in the dev link. */
-export type Fault = { name: "connection-drops"; atSecond: number };
+import { type Playhead, sampleIndex } from "./playhead";
 
 /**
- * What to replay: the drive, the clock it plays on (a faster clock replays faster), and an
- * optional fault. The drive is at `startSecond` when the clock reads `startAt`, or at connect
- * when `startAt` is null. A fixed `startAt` pins the drive to the clock's timeline, so a replay
- * started again later finds the car where it has got to by then.
+ * What the virtual adapter replays: the drive, the playhead it plays at (its clock replays faster
+ * when it is faster), and the drive second the link drops for good, or null.
  */
-export type Replay = {
-  drive: DriveTimeline;
-  clock: Clock;
-  startSecond: number;
-  startAt: ClockTime | null;
-  fault: Fault | null;
-};
+type AdapterReplay = { drive: DriveTimeline; playhead: Playhead; dropsAtSecond: number | null };
 
 /*
  * Timing and bytes follow the WiCAN firmware (waycan-firmware, main/). Paths and lines are noted
@@ -68,13 +58,13 @@ function modeOneData(pid: number, sample: DriveSample) {
 /**
  * A transport that plays a drive through a virtual WiCAN in ELM327 mode. It answers the commands
  * the session sends with the bytes the firmware sends, split into 20-byte notifications on 40 ms
- * connection events. Every delay and the drive's time run on `replay.clock`, so a faster clock
- * replays the same drive faster.
+ * connection events. Every delay and the drive's time run on the playhead's clock, so a faster
+ * clock replays the same drive faster. The drive starts when it connects, unless pinned.
  */
-export function createReplayTransport(replay: Replay): DongleTransport {
-  const { clock } = replay;
+export function createReplayTransport(replay: AdapterReplay): DongleTransport {
+  const { playhead } = replay;
+  const { clock } = playhead;
   let events: TransportEvents | null = null;
-  let startAt = replay.startAt ?? clock.now();
   let display = defaultDisplay();
   let protocol = vehicleProtocol;
   let pending = "";
@@ -92,8 +82,6 @@ export function createReplayTransport(replay: Replay): DongleTransport {
     for (const cancel of timers) cancel();
     timers.clear();
   };
-  const driveSecond = () => replay.startSecond + (clock.now() - startAt) / 1000;
-
   /** Sends text after `delayMs`, as notifications of at most 20 bytes. */
   const notify = (delayMs: number, text: string) =>
     later(delayMs, () => {
@@ -145,8 +133,8 @@ export function createReplayTransport(replay: Replay): DongleTransport {
       notify(receivedMs, "?\r>");
       return;
     }
-    const sample =
-      replay.drive.samples[Math.floor((driveSecond() * 1000) / replay.drive.intervalMs)];
+    const { samples, intervalMs } = replay.drive;
+    const sample = samples[sampleIndex(playhead.second(), intervalMs)];
     const pid = Number.parseInt(command.slice(2, 4), 16);
     const data =
       protocol === vehicleProtocol && sample && command.startsWith("01")
@@ -177,10 +165,10 @@ export function createReplayTransport(replay: Replay): DongleTransport {
       return new Promise((resolve) => {
         later(connectMs, () => {
           events = listeners;
-          startAt = replay.startAt ?? clock.now();
-          const fault = replay.fault;
-          if (fault)
-            later(startAt + (fault.atSecond - replay.startSecond) * 1000 - clock.now(), () => {
+          playhead.begin();
+          const { dropsAtSecond } = replay;
+          if (dropsAtSecond !== null)
+            later((dropsAtSecond - playhead.second()) * 1000, () => {
               const lost = events;
               close();
               lost?.onLost();

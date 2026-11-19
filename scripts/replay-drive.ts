@@ -5,7 +5,8 @@ import type { Driver } from "./scenario.ts";
  * pinned to `clockAt` (local `YYYY-MM-DDTHH:mm`), then waits on Trips until it has ended.
  * `trips` is how many trips exist once it has started, and it must start later than every
  * earlier one, so it is the newest row: Trips counts it as soon as it opens, then its row turns
- * from "Current Trip" to "Unknown route" when the grace period runs out.
+ * from "Current Trip" to "Unknown route" when the grace period runs out, and to its place-name
+ * title once the recorder has named its start and end.
  */
 export async function replayDrive(app: Driver, clockAt: string, trips: number) {
   await app.openLink(
@@ -18,5 +19,5 @@ export async function replayDrive(app: Driver, clockAt: string, trips: number) {
     `${trips} completed trip${trips === 1 ? "" : "s"}`,
     15_000,
   );
-  await app.waitForText("trips-row-0-title", "Unknown route", 60_000);
+  await app.waitForText("trips-row-0-title", "Maple Street → Harbor Road", 60_000);
 }

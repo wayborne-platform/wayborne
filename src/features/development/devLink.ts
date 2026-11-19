@@ -1,7 +1,19 @@
 import { startAdapterSession } from "@/features/adapter";
+import { replaceLocationProvider } from "@/features/location";
 import { acceleratedClock, isClockTime } from "@/lib/clock";
 import { type DriveName, drives } from "../../../fixtures/drives";
-import { createReplayTransport, type Fault, type Replay } from "./replayTransport";
+import type { DriveTimeline } from "../../../fixtures/drives/drive";
+import { createPlayhead, type Playhead } from "./playhead";
+import { createReplayLocation, type LocationReplay } from "./replayLocation";
+import { createReplayTransport } from "./replayTransport";
+
+/** A replay a link asks for: the drive, where it plays, when the adapter drops, and its location. */
+type Replay = {
+  drive: DriveTimeline;
+  playhead: Playhead;
+  dropsAtSecond: number | null;
+  location: LocationReplay;
+};
 
 /** The link path this file answers, after the scheme: `dev/scenario?<query>`. */
 const devScenarioPath = /^(?:[a-z][a-z0-9+.-]*:\/\/)?\/?dev\/scenario\/?(?:\?(.*))?$/i;
@@ -37,8 +49,11 @@ function localTimeParam(query: URLSearchParams) {
 /**
  * Parses the query of a dev scenario link:
  * `drive=<name>` (required), `speed=<times real time>` (default 1), `start=<drive second>`
- * (default 0), `fault=connection-drops&faultAt=<drive second>`, `clockFrom=<epoch ms>`, and
- * `clockAt=<local YYYY-MM-DDTHH:mm>`.
+ * (default 0), `fault=<connection-drops|location-stops>&faultAt=<drive second>`,
+ * `location=<route|none>` (default route: the phone follows the drive's route; none: it never
+ * gets a fix), `clockFrom=<epoch ms>`, and `clockAt=<local YYYY-MM-DDTHH:mm>`.
+ * `connection-drops` loses the adapter for good at `faultAt`; `location-stops` delivers no fix
+ * from `faultAt` on.
  * Without `clockFrom` the drive starts at `start` when the adapter connects. With it, the sped-up
  * clock reads `clockFrom` at wall time `clockFrom` and the drive is at `start` then, so links with
  * the same `speed`, `start` and `clockFrom` replay one drive on one timeline, even across an app
@@ -66,22 +81,32 @@ function parseQuery(query: URLSearchParams): Parsed {
     return { ok: false, problem: "clockAt must be a local time such as 2026-11-11T10:00." };
   const reading = clockAt ?? clockFrom;
   const faultName = query.get("fault");
-  let fault: Fault | null = null;
-  if (faultName === "connection-drops") {
-    const atSecond = numberParam(query, "faultAt", -1);
-    if (atSecond === null || atSecond < 0)
-      return { ok: false, problem: "fault=connection-drops needs faultAt=<drive second>." };
-    fault = { name: faultName, atSecond };
-  } else if (faultName !== null)
-    return { ok: false, problem: `fault must be connection-drops. Got "${faultName}".` };
+  const faultAt = numberParam(query, "faultAt", -1);
+  if (faultName !== null && faultName !== "connection-drops" && faultName !== "location-stops")
+    return {
+      ok: false,
+      problem: `fault must be connection-drops or location-stops. Got "${faultName}".`,
+    };
+  if (faultName !== null && (faultAt === null || faultAt < 0))
+    return { ok: false, problem: `fault=${faultName} needs faultAt=<drive second>.` };
+  const locationName = query.get("location") ?? "route";
+  if (locationName !== "route" && locationName !== "none")
+    return { ok: false, problem: `location must be route or none. Got "${locationName}".` };
+  const clock = acceleratedClock(speed, clockFrom, reading);
   return {
     ok: true,
     replay: {
       drive: drives[name].timeline,
-      clock: acceleratedClock(speed, clockFrom, reading),
-      startSecond,
-      startAt: query.has("clockFrom") && isClockTime(reading) ? reading : null,
-      fault,
+      playhead: createPlayhead(
+        clock,
+        startSecond,
+        query.has("clockFrom") && isClockTime(reading) ? reading : null,
+      ),
+      dropsAtSecond: faultName === "connection-drops" ? faultAt : null,
+      location:
+        locationName === "none"
+          ? { kind: "none" }
+          : { kind: "route", stopsAtSecond: faultName === "location-stops" ? faultAt : null },
     },
   };
 }
@@ -89,14 +114,18 @@ function parseQuery(query: URLSearchParams): Parsed {
 /**
  * Handles a dev scenario link such as
  * `wayborne-redo-dev://dev/scenario?drive=synthetic-commute&speed=1&start=30&fault=connection-drops&faultAt=45`:
- * starts the adapter session on a replay of that drive and returns "/live" to show it.
- * Returns null for any other link. A malformed dev link starts nothing and warns.
+ * replaces the phone's location with the replay's, starts the adapter session on a replay of that
+ * drive, and returns "/live" to show it. Returns null for any other link. A malformed dev link
+ * starts nothing and warns.
  */
 export function openDevLink(url: string) {
   const match = devScenarioPath.exec(url);
   if (!match) return null;
   const parsed = parseQuery(new URLSearchParams(match[1] ?? ""));
-  if (parsed.ok) startAdapterSession(createReplayTransport(parsed.replay));
-  else console.warn(`Dev link ignored: ${parsed.problem}`);
+  if (parsed.ok) {
+    const { drive, playhead, dropsAtSecond, location } = parsed.replay;
+    replaceLocationProvider(createReplayLocation(drive, playhead, location));
+    startAdapterSession(createReplayTransport({ drive, playhead, dropsAtSecond }));
+  } else console.warn(`Dev link ignored: ${parsed.problem}`);
   return "/live";
 }

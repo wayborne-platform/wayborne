@@ -1,4 +1,5 @@
 import { type Reading, speedInMph } from "@/features/adapter";
+import type { Position } from "@/features/location";
 import type { ClockTime } from "@/lib/clock";
 
 /*
@@ -49,20 +50,27 @@ export type TripState =
 
 /** What happens to the recorder. Every time in an event is on the adapter's clock. */
 export type TripEvent =
-  /** The adapter session is ready with a new reading. */
-  | { type: "reading"; adapter: string; reading: Reading }
+  /**
+   * The adapter session is ready with a new reading. `position` is where the phone was then, or
+   * null when no fresh fix was paired with it.
+   */
+  | { type: "reading"; adapter: string; reading: Reading; position: Position | null }
   /** The adapter session was lost or stopped. */
   | { type: "adapter-gone" }
   /** Time passed: a timer fired. */
   | { type: "check"; now: ClockTime };
 
-/** One reading as written. Storage numbers samples within their trip. */
+/** One reading as written. Storage numbers samples within their trip. A sample without a fix has no position. */
 export type Sample = {
   at: ClockTime;
   speedKmh: number;
   rpm: number;
   throttlePercent: number;
+  position: Position | null;
 };
+
+/** A reading and the position paired with it. */
+type Located = { reading: Reading; position: Position | null };
 
 /** A change storage must make. A decision's writes apply in order, all or none. */
 export type TripWrite =
@@ -79,17 +87,19 @@ export type Decision = { state: TripState; writes: readonly TripWrite[] };
 
 const unchanged = (state: TripState): Decision => ({ state, writes: [] });
 
-function sampleOf(reading: Reading): Sample {
+function sampleOf({ reading, position }: Located): Sample {
   return {
     at: reading.receivedAt,
     speedKmh: reading.speed.kmh,
     rpm: reading.rpm,
     throttlePercent: reading.throttlePercent,
+    position,
   };
 }
 
 /** Opens a trip on its first reading. `mintId` is only called here. */
-function start(adapter: string, reading: Reading, mintId: () => TripId): Decision {
+function start(adapter: string, located: Located, mintId: () => TripId): Decision {
+  const { reading } = located;
   const at = reading.receivedAt;
   const trip: OpenTrip = {
     id: mintId(),
@@ -101,12 +111,13 @@ function start(adapter: string, reading: Reading, mintId: () => TripId): Decisio
   };
   return {
     state: { status: "recording", trip },
-    writes: [{ kind: "start", trip, sample: sampleOf(reading) }],
+    writes: [{ kind: "start", trip, sample: sampleOf(located) }],
   };
 }
 
 /** Adds a reading to a recording trip. A zero speed right after a written zero speed is not written. */
-function record(trip: OpenTrip, reading: Reading): Decision {
+function record(trip: OpenTrip, located: Located): Decision {
+  const { reading } = located;
   const at = reading.receivedAt;
   const stopped = reading.speed.kmh === 0;
   const duplicate = stopped && trip.stopped;
@@ -118,7 +129,7 @@ function record(trip: OpenTrip, reading: Reading): Decision {
   };
   return {
     state: { status: "recording", trip: next },
-    writes: [{ kind: "record", trip: next, sample: duplicate ? null : sampleOf(reading) }],
+    writes: [{ kind: "record", trip: next, sample: duplicate ? null : sampleOf(located) }],
   };
 }
 
@@ -140,23 +151,23 @@ function end(trip: OpenTrip, at: ClockTime): Decision {
  */
 function onReading(
   state: TripState,
-  { adapter, reading }: { adapter: string; reading: Reading },
+  { adapter, ...located }: Located & { adapter: string },
   mintId: () => TripId,
 ): Decision {
   switch (state.status) {
     case "idle":
-      return start(adapter, reading, mintId);
+      return start(adapter, located, mintId);
     case "recording":
-      if (state.trip.adapter === adapter) return record(state.trip, reading);
-      return chain(end(state.trip, state.trip.lastSampleAt), () => start(adapter, reading, mintId));
+      if (state.trip.adapter === adapter) return record(state.trip, located);
+      return chain(end(state.trip, state.trip.lastSampleAt), () => start(adapter, located, mintId));
     case "suspended": {
       const { trip, suspendedAt } = state;
-      if (trip.adapter === adapter && reading.receivedAt - suspendedAt < adapterGraceMs)
+      if (trip.adapter === adapter && located.reading.receivedAt - suspendedAt < adapterGraceMs)
         return chain(
           { state: { status: "recording", trip }, writes: [{ kind: "resume", id: trip.id }] },
-          () => record(trip, reading),
+          () => record(trip, located),
         );
-      return chain(end(trip, suspendedAt), () => start(adapter, reading, mintId));
+      return chain(end(trip, suspendedAt), () => start(adapter, located, mintId));
     }
   }
 }

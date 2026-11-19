@@ -11,7 +11,7 @@ export const drives = {
       kind: "synthetic",
       madeWith: "node scripts/make-synthetic-drive.ts",
       notes:
-        "Four minutes from a speed plan and a gear model, not a real car. Plateau A (28 to 60 s): 72 km/h, 2000 rpm, 20.0% throttle. Plateau B (70 to 100 s): 100 km/h, 2500 rpm, 25.1%. Then a hard brake at 100 s, a hard acceleration at 140 s, over 80 mph from 150 to 185 s, and a stop.",
+        "Four minutes from a speed plan and a gear model, not a real car. Plateau A (28 to 60 s): 72 km/h, 2000 rpm, 20.0% throttle. Plateau B (70 to 100 s): 100 km/h, 2500 rpm, 25.1%. Then a hard brake at 100 s, a hard acceleration at 140 s, over 80 mph from 150 to 185 s, and a stop. The route integrates those speeds over four straight legs from Maple Street to Harbor Road (made-up names at made-up places): 4387.8 m, 2.7 mi.",
     },
     timeline: syntheticCommute,
   },

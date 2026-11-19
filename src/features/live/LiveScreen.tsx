@@ -10,13 +10,14 @@ import { ReadoutGrid } from "@/ui/ReadoutGrid";
 import { Screen, ScreenTitle } from "@/ui/Screen";
 import { SectionHeading } from "@/ui/SectionHeading";
 import { StatusPanel } from "@/ui/StatusPanel";
+import { LocationCard } from "./LocationCard";
 import { SpeedChart } from "./SpeedChart";
 
 const setupSteps = ["Plug the WiCAN into the OBD-II port.", "Turn the ignition on."] as const;
 
 /**
  * The Live tab. It shows the adapter session from the store and never talks to the adapter:
- * the connection panel in every state, the setup steps while disconnected, and the readouts and
+ * the location permission card while location is off, the connection panel in every state, the setup steps while disconnected, and the readouts and
  * speed chart while readings arrive. Rendered by the `app/live.tsx` route.
  */
 export function LiveScreen() {
@@ -26,6 +27,7 @@ export function LiveScreen() {
       <View className="mb-4 pt-2">
         <ScreenTitle testID="live-title">Live</ScreenTitle>
       </View>
+      <LocationCard />
       <ConnectionPanel state={state} />
       {state.status === "disconnected" ? <SetupSteps /> : null}
       {state.status === "ready" ? (
@@ -131,7 +133,7 @@ function ConnectionPanel({ state }: { state: AdapterState }) {
   }
 }
 
-/** Speed, RPM, throttle and the speed limit cell, which shows "--" until location exists. */
+/** Speed, RPM, throttle and the speed limit cell, which shows "--" until posted limits exist. */
 function Readouts({ reading }: { reading: Reading }) {
   return (
     <ReadoutGrid

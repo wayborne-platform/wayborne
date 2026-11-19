@@ -37,7 +37,7 @@ export default {
       run: async (app) => {
         await app.press("home-all-trips");
         await app.waitFor("trips-title");
-        await app.expectText("trips-row-0-title", "Unknown route");
+        await app.expectText("trips-row-0-title", "Maple Street → Harbor Road");
       },
     },
     {

@@ -1,4 +1,5 @@
-import type { TripSummary } from "@/features/drive";
+import type { TripPlaces, TripSummary } from "@/features/drive";
+import type { Miles } from "@/features/location";
 import type { Deduction, TripMetrics } from "@/features/score";
 import type { MetricTile } from "@/ui/MetricTiles";
 
@@ -7,9 +8,22 @@ import type { MetricTile } from "@/ui/MetricTiles";
  * utils/scoreDisplayUtils.ts and screens/TripsScreen.tsx with the same copy.
  */
 
-/** "Unknown route", or "Current Trip" while it is open. Trips have no place names yet. */
+/**
+ * Where a trip started and ended, joined by " → ": one name when both ends are the same place or
+ * only one end has a name, and "Unknown route" with none, which is also what shows while the
+ * names are still being looked up (utils/tripPlaces.ts formatTripTitle, hooks/useTripTitles.ts).
+ * The legacy fallback to a stored road name is left out: this app never stores one.
+ */
+function placesTitle(places: TripPlaces) {
+  if (places.status === "pending") return "Unknown route";
+  const { start, end } = places;
+  if (start !== null && end !== null) return start === end ? start : `${start} → ${end}`;
+  return start ?? end ?? "Unknown route";
+}
+
+/** "Current Trip" while it is open, then the title its place names make. */
 export function tripTitle(trip: TripSummary) {
-  return trip.status === "open" ? "Current Trip" : "Unknown route";
+  return trip.status === "open" ? "Current Trip" : placesTitle(trip.places);
 }
 
 /**
@@ -42,8 +56,13 @@ export function formatDuration(minutes: number) {
   return rest > 0 ? `${hours}h ${rest}m` : `${hours}h`;
 }
 
-/** Trips have no locations yet, so no distance: the legacy text for zero miles. */
-export const distanceUnavailable = "Distance unavailable";
+/**
+ * "2.7 mi", or "Distance unavailable" for a trip with no distance or one that rounds to zero
+ * (utils/scoreDisplayUtils.ts formatDistanceMiles).
+ */
+export function formatDistance(distance: Miles | null) {
+  return distance !== null && distance > 0 ? `${distance.toFixed(1)} mi` : "Distance unavailable";
+}
 
 /** "No safety events", "1 safety event" or "3 safety events". */
 export function eventsLine(count: number) {

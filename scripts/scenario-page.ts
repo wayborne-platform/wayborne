@@ -69,6 +69,11 @@ export async function renderPage(report: Report, readSnapshot: (file: string) =>
     report.outcome === "passed"
       ? ""
       : `<pre class="error">${escape(report.outcome === "failed" ? report.failure.error : report.reason)}</pre>`;
+  const retried =
+    report.firstAttempt === null
+      ? ""
+      : `<p>${report.outcome === "passed" ? "Passed on a second attempt" : "Second attempt"}. The <a href="../${escape(report.firstAttempt.runId)}/index.html">first attempt</a> could not run:</p>
+<pre class="error">${escape(report.firstAttempt.reason)}</pre>`;
   const commit =
     report.commit === null
       ? "unknown"
@@ -121,12 +126,14 @@ a { color: inherit; }
 <p class="muted">${escape(report.description ?? "The scenario was not loaded.")}</p>
 <p><span class="outcome ${report.outcome}">${outcomeLabels[report.outcome]}</span></p>
 ${reason}
+${retried}
 <dl>
 <dt>Commit</dt><dd>${commit}</dd>
 <dt>Device</dt><dd>${escape(report.device ?? "none")}</dd>
 <dt>Started</dt><dd>${escape(report.startedAt)}</dd>
 <dt>Duration</dt><dd>${seconds(report.durationMs)}</dd>
 <dt>Run</dt><dd><code>${escape(report.runId)}</code></dd>
+<dt>Attempt</dt><dd>${report.firstAttempt === null ? "first" : "second"}</dd>
 </dl>
 <h2>Steps</h2>
 <ol>
