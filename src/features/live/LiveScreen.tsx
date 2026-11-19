@@ -8,6 +8,7 @@ import {
   speedInMph,
   useAdapter,
 } from "@/features/adapter";
+import { CheckEngineCard } from "@/features/diagnostics";
 import { type PostedLimit, useSpeedLimit } from "@/features/location";
 import { PillButton } from "@/ui/PillButton";
 import { ReadoutGrid } from "@/ui/ReadoutGrid";
@@ -39,8 +40,8 @@ function speedVersusLimit(speedMph: number, limit: PostedLimit) {
 
 /**
  * The Live tab. It shows the adapter session and the posted limit from their stores and calls
- * only the session's actions: the location permission card while location is off, the
- * connection panel in every state with "Retry now" and "Connect adapter" (or "Adapter setup")
+ * only the session's actions: the location permission card while location is off, the check
+ * engine alert while the last check found the lamp on, the connection panel in every state with "Retry now" and "Connect adapter" (or "Adapter setup")
  * while no data flows, the setup steps while nothing is connected, the pairing sheet, and the
  * readouts and speed chart, against the limit while one is known, while readings arrive.
  * Rendered by the `app/live.tsx` route.
@@ -61,6 +62,7 @@ export function LiveScreen() {
         <ScreenTitle testID="live-title">Live</ScreenTitle>
       </View>
       <LocationCard />
+      <CheckEngineCard />
       <ConnectionPanel
         state={state}
         actions={
