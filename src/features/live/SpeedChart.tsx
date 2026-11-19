@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Text, View } from "react-native";
-import Svg, { Circle, Line, Path } from "react-native-svg";
+import Svg, { Circle, ClipPath, Defs, G, Line, Path, Rect } from "react-native-svg";
 import { useCSSVariable } from "uniwind";
 import { speedHistoryLength } from "@/features/adapter";
 
@@ -65,17 +65,31 @@ function tracePath(points: readonly Point[]) {
 
 /**
  * The last 30 seconds of speed, newest on the right, with a dot on the newest reading and axis
- * labels at the ceiling, half of it and zero. The ceiling is at least 120 mph, rounded up to 20.
- * It fills its container's width. `speeds` are mph, oldest first, and must not be empty.
+ * labels at the ceiling, half of it and zero. The ceiling is at least 120 mph, rounded up to 20
+ * over the fastest reading and the limit. With a posted `limit` it draws the legacy limit line,
+ * turns the trace red above it, and turns the dot red while the newest speed is over it
+ * (components/LiveSpeedChart.tsx). It fills its container's width. `speeds` are mph, oldest
+ * first, and must not be empty.
  */
-export function SpeedChart({ testID, speeds }: { testID: string; speeds: readonly number[] }) {
+export function SpeedChart({
+  testID,
+  speeds,
+  limit,
+}: {
+  testID: string;
+  speeds: readonly number[];
+  limit: number | null;
+}) {
   const [width, setWidth] = useState(0);
+  const clipId = `over-limit-${useId().replaceAll(":", "")}`;
   const line = useCSSVariable("--color-chart-line");
   const grid = useCSSVariable("--color-chart-grid");
+  const error = useCSSVariable("--color-error");
   const lineColor = typeof line === "string" ? line : undefined;
   const gridColor = typeof grid === "string" ? grid : undefined;
+  const errorColor = typeof error === "string" ? error : undefined;
 
-  const ceiling = Math.max(120, Math.ceil(Math.max(0, ...speeds) / 20) * 20);
+  const ceiling = Math.max(120, Math.ceil(Math.max(0, limit ?? 0, ...speeds) / 20) * 20);
   const plotWidth = Math.max(1, width - axisWidth - rightPadding);
   const plotHeight = height - topPadding - bottomPadding;
   const step = (plotWidth - traceInset * 2) / (speedHistoryLength - 1);
@@ -86,13 +100,16 @@ export function SpeedChart({ testID, speeds }: { testID: string; speeds: readonl
   }));
   const newest = points.at(-1);
   const current = speeds.at(-1) ?? 0;
+  const limitY = limit === null ? null : speedY(limit, plotHeight, ceiling);
+  const trace = tracePath(points);
+  const label = `Speed history. Current speed ${Math.round(current)} miles per hour${limit === null ? "" : `, posted limit ${Math.round(limit)} miles per hour`}.`;
 
   return (
     <View
       testID={testID}
       accessible
       accessibilityRole="image"
-      accessibilityLabel={`Speed history. Current speed ${Math.round(current)} miles per hour.`}
+      accessibilityLabel={label}
       onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
       className="my-2.5 h-chart w-full overflow-hidden"
     >
@@ -112,8 +129,19 @@ export function SpeedChart({ testID, speeds }: { testID: string; speeds: readonl
               />
             );
           })}
+          {limitY === null ? null : (
+            <Line
+              x1={axisWidth}
+              x2={width - rightPadding}
+              y1={topPadding + limitY}
+              y2={topPadding + limitY}
+              stroke={errorColor}
+              strokeOpacity={0.55}
+              strokeWidth={1}
+            />
+          )}
           <Path
-            d={tracePath(points)}
+            d={trace}
             transform={`translate(${axisWidth} ${topPadding})`}
             fill="none"
             stroke={lineColor}
@@ -121,8 +149,33 @@ export function SpeedChart({ testID, speeds }: { testID: string; speeds: readonl
             strokeLinecap="round"
             strokeLinejoin="round"
           />
+          {limitY === null ? null : (
+            <>
+              <Defs>
+                <ClipPath id={clipId}>
+                  <Rect x={axisWidth} y={topPadding} width={plotWidth} height={limitY} />
+                </ClipPath>
+              </Defs>
+              <G clipPath={`url(#${clipId})`}>
+                <Path
+                  d={trace}
+                  transform={`translate(${axisWidth} ${topPadding})`}
+                  fill="none"
+                  stroke={errorColor}
+                  strokeWidth={2.5}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </G>
+            </>
+          )}
           {newest ? (
-            <Circle cx={axisWidth + newest.x} cy={topPadding + newest.y} r={3.5} fill={lineColor} />
+            <Circle
+              cx={axisWidth + newest.x}
+              cy={topPadding + newest.y}
+              r={3.5}
+              fill={limit !== null && current > limit ? errorColor : lineColor}
+            />
           ) : null}
         </Svg>
       )}
