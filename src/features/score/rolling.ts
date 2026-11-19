@@ -23,7 +23,7 @@ const focusThreshold = 90;
 /** Trips the habit trend reads, newest first (HABIT_TREND_TRIP_LIMIT). */
 export const habitTripLimit = 7;
 /** Trips needed before the trend compares recent with earlier (HABIT_TREND_MIN_TRIPS). */
-const habitTrendMinTrips = 4;
+export const habitTrendMinTrips = 4;
 /** Percentage points of change that count as a direction (drivingHabits.ts TREND_SIGNIFICANCE). */
 const trendSignificance = 10;
 

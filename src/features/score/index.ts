@@ -5,6 +5,7 @@ export {
   type HabitTrend,
   habitTrend,
   habitTripLimit,
+  habitTrendMinTrips,
   type RollingScore,
   rollingScore,
   rollingWindowStart,
