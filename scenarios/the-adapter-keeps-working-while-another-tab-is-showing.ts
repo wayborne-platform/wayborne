@@ -2,19 +2,22 @@ import type { Scenario } from "../scripts/scenario.ts";
 
 /**
  * The legacy app polled the dongle from the Live screen, so nothing was read while another tab
- * showed. Here the session polls on its own. The drive starts at second 30 in plateau A (45 mph),
- * the driver spends 45 seconds on Home while the drive moves into plateau B (70 to 100 s:
- * 100 km/h, 2500 rpm, throttle byte 64), and Live shows plateau B the moment it is back.
+ * showed. Here the session polls on its own. The drive starts at second 30 in plateau A (45 mph)
+ * at 2x, the driver spends 22.5 seconds (45 drive seconds) on Home while the drive moves into
+ * plateau B (70 to 100 s: 100 km/h, 2500 rpm, throttle byte 64), and Live shows plateau B the
+ * moment it is back.
  */
 export default {
   description:
-    "Start a replayed drive on Live at 45 mph, switch to Home for 45 seconds, switch back, and Live already shows the later plateau: 62 mph, 2500 RPM, 25.1% throttle.",
+    "Start a replayed drive on Live at 45 mph, switch to Home for 45 drive seconds, switch back, and Live already shows the later plateau: 62 mph, 2500 RPM, 25.1% throttle.",
   startsAt: "home-screen",
   steps: [
     {
       name: "The drive starts on Live at plateau A",
       run: async (app) => {
-        await app.openLink("wayborne-redo-dev://dev/scenario?drive=synthetic-commute&start=30");
+        await app.openLink(
+          "wayborne-redo-dev://dev/scenario?drive=synthetic-commute&speed=2&start=30",
+        );
         await app.waitForText("live-readout-speed", "Speed 45 miles per hour", 15_000);
       },
     },
@@ -23,7 +26,7 @@ export default {
       run: async (app) => {
         await app.press("home-tab");
         await app.waitFor("home-score-dial");
-        await app.idle(45_000);
+        await app.idle(22_500);
         await app.expectVisible("home-score-dial");
       },
     },

@@ -2,20 +2,20 @@ import type { Scenario } from "../scripts/scenario.ts";
 
 /**
  * The link drops at drive second 182 and never comes back. The trip stays open through the
- * 3 minute grace period (22.5 s at 8x), then ends at the last reading before the drop. The first
+ * 3 minute grace period (9 s at 20x), then ends at the last reading before the drop. The first
  * reading is about 1.6 s in, so the trip lasts about 180 s: 3 minutes. Ending at the grace expiry
  * instead would make it 6.
  */
 export default {
   description:
-    "The synthetic commute at 8x loses its adapter at drive second 182 for good. Trips shows the trip as current while the grace period runs, then one 3 minute trip, ended at the drop rather than 3 minutes later.",
+    "The synthetic commute at 20x loses its adapter at drive second 182 for good. Trips shows the trip as current while the grace period runs, then one 3 minute trip, ended at the drop rather than 3 minutes later.",
   startsAt: "home-screen",
   steps: [
     {
       name: "The adapter drops for good",
       run: async (app) => {
         await app.openLink(
-          "wayborne-redo-dev://dev/scenario?drive=synthetic-commute&speed=8&fault=connection-drops&faultAt=182",
+          "wayborne-redo-dev://dev/scenario?drive=synthetic-commute&speed=20&fault=connection-drops&faultAt=182",
         );
         await app.waitForText("live-connection", /^Waiting for Replay WiCAN\./, 40_000);
       },

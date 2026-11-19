@@ -1,6 +1,11 @@
 import type { Scenario } from "../scripts/scenario.ts";
 
-const speed = 4;
+/**
+ * Replay speed. The link reaches the app a second or two after `clockFrom`, which is that many
+ * times `speed` drive seconds lost before the first reading; at 10x the trip still rounds to 4
+ * minutes.
+ */
+const speed = 10;
 /** The clock origin both links share, set when the drive starts. */
 let clockFrom = 0;
 /** The dev link, pinned to one timeline by `clockFrom`, so the second finds the car where it has got to. */
@@ -10,11 +15,11 @@ const link = (fault: string) =>
 /**
  * The link drops at drive second 60. The adapter comes back seconds later, inside the 3 minute
  * grace period, on the same drive's timeline, so the trip resumes and runs to the end of the
- * drive: about 238 s minus the second the first reading landed on (under 10 s in), 4 minutes.
+ * drive: about 238 s minus the second the first reading landed on (under 30 s in), 4 minutes.
  */
 export default {
   description:
-    "The synthetic commute at 4x loses its adapter at drive second 60. The adapter comes back within the grace period and the drive finishes. Trips shows one 4 minute trip.",
+    "The synthetic commute at 10x loses its adapter at drive second 60. The adapter comes back within the grace period and the drive finishes. Trips shows one 4 minute trip.",
   startsAt: "home-screen",
   steps: [
     {
