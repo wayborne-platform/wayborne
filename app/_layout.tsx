@@ -1,5 +1,12 @@
 import { Stack } from "expo-router";
-import { startTripRecorder } from "@/features/drive";
+import { startAdapter } from "@/features/adapter";
+import {
+  readDeviceSetting,
+  removeDeviceSetting,
+  startTripRecorder,
+  writeDeviceSetting,
+} from "@/features/drive";
+import { ConnectedBanner } from "@/features/live";
 import { watchLocationPermission } from "@/features/location";
 import { loadSettings } from "@/features/settings";
 import { useWhileMounted } from "@/lib/useWhileMounted";
@@ -11,14 +18,25 @@ export const unstable_settings = { initialRouteName: "(tabs)" };
 // Before anything renders, so the first frame already has the stored appearance.
 loadSettings();
 
+/** Starts the adapter session with the saved adapter kept in the device settings. */
+function startAdapterSession() {
+  return startAdapter({
+    read: readDeviceSetting,
+    write: writeDeviceSetting,
+    remove: removeDeviceSetting,
+  });
+}
+
 /**
  * Root layout on every platform: a stack with the tabs at the bottom, the trip screen above
  * them, sliding up full screen as the legacy trip detail did, and the Settings menu, which fades
- * in over whatever opened it. It starts the trip recorder and keeps the location permission
- * current for as long as the app runs.
+ * in over whatever opened it. It starts the trip recorder and the adapter session, keeps the
+ * location permission current for as long as the app runs, and shows the "Connected!" banner
+ * over everything.
  */
 export default function RootLayout() {
   useWhileMounted(startTripRecorder);
+  useWhileMounted(startAdapterSession);
   useWhileMounted(watchLocationPermission);
   return (
     <UiRoot>
@@ -33,6 +51,7 @@ export default function RootLayout() {
           options={{ presentation: "transparentModal", animation: "fade" }}
         />
       </Stack>
+      <ConnectedBanner />
     </UiRoot>
   );
 }

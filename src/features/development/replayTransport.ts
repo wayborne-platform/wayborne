@@ -5,9 +5,20 @@ import { type Playhead, sampleIndex } from "./playhead";
 
 /**
  * What the virtual adapter replays: the drive, the playhead it plays at (its clock replays faster
- * when it is faster), and the drive second the link drops for good, or null.
+ * when it is faster), and the drive seconds it is out of reach, from `from` until `until`
+ * (Infinity for good), or null when it never goes.
  */
-type AdapterReplay = { drive: DriveTimeline; playhead: Playhead; dropsAtSecond: number | null };
+export type AdapterReplay = {
+  drive: DriveTimeline;
+  playhead: Playhead;
+  away: { from: number; until: number } | null;
+};
+
+/** Whether the virtual adapter is in reach at the playhead now. */
+export function adapterPresent({ playhead, away }: AdapterReplay) {
+  const second = playhead.second();
+  return away === null || second < away.from || second >= away.until;
+}
 
 /*
  * Timing and bytes follow the WiCAN firmware (waycan-firmware, main/). Paths and lines are noted
@@ -59,9 +70,10 @@ function modeOneData(pid: number, sample: DriveSample) {
  * A transport that plays a drive through a virtual WiCAN in ELM327 mode. It answers the commands
  * the session sends with the bytes the firmware sends, split into 20-byte notifications on 40 ms
  * connection events. Every delay and the drive's time run on the playhead's clock, so a faster
- * clock replays the same drive faster. The drive starts when it connects, unless pinned.
+ * clock replays the same drive faster. The drive starts when it first connects, unless pinned.
+ * While the adapter is away a connect answers unreachable, and a link up when it goes is lost.
  */
-export function createReplayTransport(replay: AdapterReplay): DongleTransport {
+export function createReplayTransport(replay: AdapterReplay, name: string): DongleTransport {
   const { playhead } = replay;
   const { clock } = playhead;
   let events: TransportEvents | null = null;
@@ -159,16 +171,20 @@ export function createReplayTransport(replay: AdapterReplay): DongleTransport {
   };
 
   return {
-    name: "Replay WiCAN",
+    name,
     clock,
     connect(listeners) {
+      close();
       return new Promise((resolve) => {
         later(connectMs, () => {
-          events = listeners;
           playhead.begin();
-          const { dropsAtSecond } = replay;
-          if (dropsAtSecond !== null)
-            later((dropsAtSecond - playhead.second()) * 1000, () => {
+          if (!adapterPresent(replay)) return resolve("unreachable");
+          events = listeners;
+          display = defaultDisplay();
+          pending = "";
+          const { away } = replay;
+          if (away !== null && playhead.second() < away.from)
+            later((away.from - playhead.second()) * 1000, () => {
               const lost = events;
               close();
               lost?.onLost();
@@ -177,6 +193,7 @@ export function createReplayTransport(replay: AdapterReplay): DongleTransport {
         });
       });
     },
+    linkUp: async () => events !== null,
     write(bytes) {
       if (!events) return;
       for (const byte of bytes) {

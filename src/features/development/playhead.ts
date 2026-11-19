@@ -9,7 +9,10 @@ export type Playhead = {
   clock: Clock;
   /** The drive second now, fractional. */
   second(): number;
-  /** Puts the drive at its start second now, unless the start is pinned to a clock time. */
+  /**
+   * Puts the drive at its start second now, the first time it is called, unless the start is
+   * pinned to a clock time. A reconnect finds the car where it has got to.
+   */
   begin(): void;
 };
 
@@ -23,10 +26,13 @@ export function createPlayhead(
   startAt: ClockTime | null,
 ): Playhead {
   let origin = startAt ?? clock.now();
+  let begun = false;
   return {
     clock,
     second: () => startSecond + (clock.now() - origin) / 1000,
     begin() {
+      if (begun) return;
+      begun = true;
       origin = startAt ?? clock.now();
     },
   };
