@@ -4,14 +4,53 @@ import type { DriveSample, DriveTimeline } from "../../../fixtures/drives/drive"
 import { type Playhead, sampleIndex } from "./playhead";
 
 /**
+ * What the virtual car's computer holds for the diagnostic modes: byte A of 0101 (bit 7 the
+ * lamp, bits 0 to 6 the stored count) and the codes of Modes 03, 07 and 0A as the two bytes the
+ * ECU sends, so 0x0301 is P0301 and 0x1234 is P1234. `silent` answers none of those four
+ * requests, as a car whose computer ignores them, while the live PIDs keep answering.
+ */
+type CarCodes =
+  | {
+      monitorA: number;
+      stored: readonly number[];
+      pending: readonly number[];
+      permanent: readonly number[];
+    }
+  | "silent";
+
+/**
+ * The cars a dev link picks with `codes=`. `none` is the default: no codes, lamp off. `one` has
+ * the lamp on for one stored misfire. `several` lists three codes in each of Modes 03 and 07, so
+ * both need a multi-frame reply, with P0420 also permanent. `unlisted` has a maker's code and a
+ * generic code the trouble code data set lacks.
+ */
+export const carCodes = {
+  none: { monitorA: 0x00, stored: [], pending: [], permanent: [] },
+  one: { monitorA: 0x81, stored: [0x0301], pending: [], permanent: [] },
+  several: {
+    monitorA: 0x83,
+    stored: [0x0302, 0x0420, 0x0171],
+    pending: [0x0442, 0x0455, 0x0301],
+    permanent: [0x0420],
+  },
+  unlisted: { monitorA: 0x82, stored: [0x1234, 0x0128], pending: [], permanent: [] },
+  silent: "silent",
+} as const satisfies Record<string, CarCodes>;
+
+/** A name `codes=` accepts. */
+export type CarCodesName = keyof typeof carCodes;
+
+/**
  * What the virtual adapter replays: the drive, the playhead it plays at (its clock replays faster
- * when it is faster), and the drive seconds it is out of reach, from `from` until `until`
- * (Infinity for good), or null when it never goes.
+ * when it is faster), the drive seconds it is out of reach, from `from` until `until` (Infinity
+ * for good), or null when it never goes, and what the car's computer holds for the diagnostic
+ * modes.
  */
 export type AdapterReplay = {
   drive: DriveTimeline;
   playhead: Playhead;
   away: { from: number; until: number } | null;
+  codes: CarCodesName;
 };
 
 /** Whether the virtual adapter is in reach at the playhead now. */
@@ -31,6 +70,10 @@ const connectionIntervalMs = 40;
 const canTimeoutMs = 205;
 /** How long the ECU takes to answer a request on the bus. */
 const ecuReplyMs = 10;
+/** The separation time the firmware's flow control asks between consecutive frames (elm327.c:725). */
+const separationMs = 10;
+/** What this ECU pads the last consecutive frame with. The firmware prints padding as it comes (elm327.c:901-908). */
+const framePadding = 0xaa;
 /** Notification payload at the default ATT MTU of 23 (ble.c:229-235). */
 const notificationBytes = 20;
 /** The simulated connect and service discovery. */
@@ -45,14 +88,23 @@ function defaultDisplay() {
   return { linefeed: true, spaces: true, headers: false };
 }
 
-/** The mask 0100 answers with: PIDs 0C, 0D and 11 supported. Bit 7 of byte 0 is PID 01. */
-const supportedMask = [0x00, 0x18, 0x80, 0x00];
+/** The masks 0100 and 0120 answer with: PIDs 01, 0C, 0D, 11, 20 and 21. Bit 7 of byte 0 is the range's first PID. */
+const supportedMasks = { 0x00: [0x80, 0x18, 0x80, 0x01], 0x20: [0x80, 0x00, 0x00, 0x00] } as const;
 
-/** The data bytes the ECU answers a Mode 01 PID with, or null when it does not support the PID. */
-function modeOneData(pid: number, sample: DriveSample) {
+/**
+ * The data bytes the ECU answers a Mode 01 PID with, or null when it does not answer it. 0101 is
+ * the monitor status: byte A from the car's codes, then B, C and D for a spark engine with its
+ * monitors complete. 0121, distance driven with the lamp on, is always 0 km.
+ */
+function modeOneData(pid: number, sample: DriveSample, codes: CarCodes) {
   switch (pid) {
     case 0x00:
-      return supportedMask;
+    case 0x20:
+      return supportedMasks[pid];
+    case 0x01:
+      return codes === "silent" ? null : [codes.monitorA, 0x07, 0xe5, 0x00];
+    case 0x21:
+      return [0x00, 0x00];
     case 0x0c: {
       const raw = Math.round(sample.rpm * 4);
       return [raw >> 8, raw & 0xff];
@@ -64,6 +116,41 @@ function modeOneData(pid: number, sample: DriveSample) {
     default:
       return null;
   }
+}
+
+/**
+ * The message the ECU answers Mode 03, 07 or 0A with: the response id, the code count (CAN
+ * always sends it), then two bytes per code. Null for another mode, or from a silent car.
+ */
+function troubleCodeMessage(mode: number, codes: CarCodes) {
+  const list =
+    mode === 0x03 ? "stored" : mode === 0x07 ? "pending" : mode === 0x0a ? "permanent" : null;
+  if (list === null || codes === "silent") return null;
+  return [
+    mode + 0x40,
+    codes[list].length,
+    ...codes[list].flatMap((code) => [code >> 8, code & 0xff]),
+  ];
+}
+
+/**
+ * A message as ISO-TP CAN frames, each as its PCI byte and the data bytes after it that the
+ * firmware prints: up to 7 bytes fit a single frame; longer ones are a first frame (0x1L, the
+ * length's low byte and six bytes) and consecutive frames (0x2N and seven bytes, padded).
+ */
+function isoTpFrames(message: readonly number[]) {
+  if (message.length <= 7) return [{ pci: message.length, bytes: message }];
+  const frames = [
+    { pci: 0x10 | (message.length >> 8), bytes: [message.length & 0xff, ...message.slice(0, 6)] },
+  ];
+  for (let start = 6, index = 1; start < message.length; start += 7, index += 1) {
+    const chunk = message.slice(start, start + 7);
+    frames.push({
+      pci: 0x20 | (index & 0x0f),
+      bytes: [...chunk, ...Array.from({ length: 7 - chunk.length }, () => framePadding)],
+    });
+  }
+  return frames;
 }
 
 /**
@@ -127,12 +214,15 @@ export function createReplayTransport(replay: AdapterReplay, name: string): Dong
     return "?";
   };
 
-  /** Formats one CAN single frame from the ECU as the ELM327 prints it (elm327.c:929-967). */
-  const frameLine = (data: readonly number[]) => {
+  /**
+   * Formats one CAN frame from the ECU as the firmware prints it: the header and PCI byte only
+   * with headers on, then the data bytes, each after a space when spaces are on (elm327.c:929-967).
+   */
+  const frameLine = ({ pci, bytes }: { pci: number; bytes: readonly number[] }) => {
     const hex = (byte: number) => byte.toString(16).toUpperCase().padStart(2, "0");
     const separator = display.spaces ? " " : "";
-    const header = display.headers ? `7E8${separator}${hex(data.length)}` : "";
-    return `${header}${data.map((byte) => `${separator}${hex(byte)}`).join("")}\r`;
+    const header = display.headers ? `7E8${separator}${hex(pci)}` : "";
+    return `${header}${bytes.map((byte) => `${separator}${hex(byte)}`).join("")}\r`;
   };
 
   /** Answers an OBD request such as "010d", as elm327_request does (elm327.c:745-1012). */
@@ -147,17 +237,25 @@ export function createReplayTransport(replay: AdapterReplay, name: string): Dong
     }
     const { samples, intervalMs } = replay.drive;
     const sample = samples[sampleIndex(playhead.second(), intervalMs)];
+    const mode = Number.parseInt(command.slice(0, 2), 16);
     const pid = Number.parseInt(command.slice(2, 4), 16);
-    const data =
-      protocol === vehicleProtocol && sample && command.startsWith("01")
-        ? modeOneData(pid, sample)
-        : null;
-    if (data === null) {
+    const codes = carCodes[replay.codes];
+    let message: readonly number[] | null = null;
+    if (protocol === vehicleProtocol && sample) {
+      if (mode === 0x01) {
+        const data = modeOneData(pid, sample, codes);
+        message = data === null ? null : [0x41, pid, ...data];
+      } else if (command.length === 2) message = troubleCodeMessage(mode, codes);
+    }
+    if (message === null) {
       notify(receivedMs + canTimeoutMs, "NO DATA\r\r>");
       return;
     }
-    notify(receivedMs + ecuReplyMs, frameLine([0x41, pid, ...data]));
-    notify(receivedMs + ecuReplyMs + canTimeoutMs, "\r>");
+    // Each frame is its own reply line; the prompt follows the CAN timeout after the last (elm327.c:1007).
+    const frames = isoTpFrames(message);
+    for (const [index, frame] of frames.entries())
+      notify(receivedMs + ecuReplyMs + index * separationMs, frameLine(frame));
+    notify(receivedMs + ecuReplyMs + (frames.length - 1) * separationMs + canTimeoutMs, "\r>");
   };
 
   /** Runs one complete command line, lower case with spaces dropped as elm327_process_cmd does (elm327.c:1062-1168). */

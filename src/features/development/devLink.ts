@@ -1,10 +1,17 @@
-import { connectAdapter, replaceCentral } from "@/features/adapter";
+import { Alert } from "react-native";
+import {
+  connectAdapter,
+  replaceCentral,
+  type SensorScan,
+  scanSensorSupport,
+} from "@/features/adapter";
 import { deviceLocation, replaceLocationProvider } from "@/features/location";
 import { acceleratedClock, isClockTime } from "@/lib/clock";
 import { type DriveName, drives } from "../../../fixtures/drives";
 import type { DriveTimeline } from "../../../fixtures/drives/drive";
 import { createPlayhead, type Playhead } from "./playhead";
 import { createReplayLocation, type LocationReplay } from "./replayLocation";
+import { type CarCodesName, carCodes } from "./replayTransport";
 import { createStandInCentral, type StandInBehaviour, standInAdapter } from "./standInCentral";
 
 /**
@@ -16,6 +23,7 @@ type Replay = {
   drive: DriveTimeline;
   playhead: Playhead;
   away: { from: number; until: number } | null;
+  codes: CarCodesName;
   location: LocationReplay | { kind: "device" };
   central: StandInBehaviour;
   pick: boolean;
@@ -27,8 +35,14 @@ function isBehaviour(name: string): name is StandInBehaviour {
   return behaviours.some((behaviour) => behaviour === name);
 }
 
+function isCarCodesName(name: string): name is CarCodesName {
+  return Object.hasOwn(carCodes, name);
+}
+
 /** The link path this file answers, after the scheme: `dev/scenario?<query>`. */
 const devScenarioPath = /^(?:[a-z][a-z0-9+.-]*:\/\/)?\/?dev\/scenario\/?(?:\?(.*))?$/i;
+/** The link that runs the sensor support scan: `dev/sensor-scan`. */
+const devSensorScanPath = /^(?:[a-z][a-z0-9+.-]*:\/\/)?\/?dev\/sensor-scan\/?$/i;
 
 type Parsed = { ok: true; replay: Replay } | { ok: false; problem: string };
 
@@ -73,6 +87,8 @@ function localTimeParam(query: URLSearchParams) {
  * stand-in radio does, and `pick=<adapter|none>` (default adapter) whether the link connects its
  * adapter as a driver's pick would; with none, the driver uses the pairing sheet, or a saved
  * adapter reconnects by itself.
+ * `codes=<none|one|several|unlisted|silent>` (default none) is what the car's computer holds for
+ * the check-engine reads; see `carCodes` in replayTransport.ts.
  * Without `clockFrom` the drive starts at `start` when the adapter connects. With it, the sped-up
  * clock reads `clockFrom` at wall time `clockFrom` and the drive is at `start` then, so links with
  * the same `speed`, `start` and `clockFrom` replay one drive on one timeline, even across an app
@@ -132,6 +148,12 @@ function parseQuery(query: URLSearchParams): Parsed {
       ok: false,
       problem: `location must be route, none or device. Got "${locationName}".`,
     };
+  const codesName = query.get("codes") ?? "none";
+  if (!isCarCodesName(codesName))
+    return {
+      ok: false,
+      problem: `codes must be one of ${Object.keys(carCodes).join(", ")}. Got "${codesName}".`,
+    };
   const limitsName = query.get("limits") ?? "route";
   if (limitsName !== "route" && limitsName !== "none")
     return { ok: false, problem: `limits must be route or none. Got "${limitsName}".` };
@@ -151,6 +173,7 @@ function parseQuery(query: URLSearchParams): Parsed {
         faultName === "connection-drops" && faultAt !== null
           ? { from: faultAt, until: backAt }
           : null,
+      codes: codesName,
       central: centralName,
       pick: pickName === "adapter",
       location:
@@ -165,8 +188,21 @@ function parseQuery(query: URLSearchParams): Parsed {
   };
 }
 
+/** A sensor scan's result as one line for the dev link's alert, which a scenario reads. */
+function describeScan(scan: SensorScan) {
+  if (!scan.ok)
+    return scan.failure.reason === "not-connected"
+      ? "Not connected."
+      : `Failed: ${scan.failure.error.kind} after ${scan.failure.error.command}.`;
+  const { count, speed, rpm, throttle } = scan.sensors;
+  const yes = (supported: boolean) => (supported ? "yes" : "no");
+  return `${count} supported. Speed ${yes(speed)}, RPM ${yes(rpm)}, throttle ${yes(throttle)}.`;
+}
+
 /**
- * Handles a dev scenario link such as
+ * Handles `wayborne-redo-dev://dev/sensor-scan`: runs the sensor support scan on the session now
+ * and shows its result in an alert titled "Sensor scan", over Live. And handles a dev scenario
+ * link such as
  * `wayborne-redo-dev://dev/scenario?drive=synthetic-commute&speed=1&start=30&fault=connection-drops&faultAt=45`:
  * replaces the phone's location with the replay's and the Bluetooth central with a stand-in whose
  * adapter plays that drive, picks that adapter as a driver would (unless `pick=none`), and
@@ -175,15 +211,19 @@ function parseQuery(query: URLSearchParams): Parsed {
  * layout, and a pick before then is dropped.
  */
 export function openDevLink(url: string) {
+  if (devSensorScanPath.test(url)) {
+    void scanSensorSupport().then((scan) => Alert.alert("Sensor scan", describeScan(scan)));
+    return "/live";
+  }
   const match = devScenarioPath.exec(url);
   if (!match) return null;
   const parsed = parseQuery(new URLSearchParams(match[1] ?? ""));
   if (parsed.ok) {
-    const { drive, playhead, away, location, central, pick } = parsed.replay;
+    const { drive, playhead, away, codes, location, central, pick } = parsed.replay;
     replaceLocationProvider(
       location.kind === "device" ? deviceLocation : createReplayLocation(drive, playhead, location),
     );
-    replaceCentral(createStandInCentral({ drive, playhead, away }, central));
+    replaceCentral(createStandInCentral({ drive, playhead, away, codes }, central));
     if (pick) void connectAdapter(standInAdapter);
   } else console.warn(`Dev link ignored: ${parsed.problem}`);
   return "/live";
