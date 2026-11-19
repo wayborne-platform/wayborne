@@ -1,18 +1,18 @@
 import { Text, View } from "react-native";
 
 /**
- * A section title with a one-line explanation under it, set on the page above the section's content.
- * `className` sets the space between the heading and that content.
+ * A section title, with an optional one-line explanation under it, set on the page above the
+ * section's content. `className` sets the space between the heading and that content.
  */
 export function SectionHeading({
   testID,
   title,
-  subtitle,
+  subtitle = null,
   className,
 }: {
   testID: string;
   title: string;
-  subtitle: string;
+  subtitle?: string | null;
   className: string;
 }) {
   return (
@@ -20,7 +20,9 @@ export function SectionHeading({
       <Text accessibilityRole="header" className="text-section text-text">
         {title}
       </Text>
-      <Text className="mt-0.5 text-caption text-text-secondary">{subtitle}</Text>
+      {subtitle === null ? null : (
+        <Text className="mt-0.5 text-caption text-text-secondary">{subtitle}</Text>
+      )}
     </View>
   );
 }

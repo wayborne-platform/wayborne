@@ -1,5 +1,6 @@
 import { Text, View } from "react-native";
 import { Icon } from "@/ui/Icon";
+import { ScoreDial } from "@/ui/ScoreDial";
 import { Screen, ScreenTitle } from "@/ui/Screen";
 import { SectionHeading } from "@/ui/SectionHeading";
 
@@ -16,7 +17,7 @@ export function HomeScreen() {
         <ScreenTitle testID="home-title">Home</ScreenTitle>
       </View>
       <View className="items-center pt-4">
-        <PendingScoreDial />
+        <ScoreDial testID="home-score-dial" title="Safety score" size="lg" score={null} />
         <Text
           testID="home-score-summary"
           className="mt-4.5 text-center text-row font-semibold text-text"
@@ -47,28 +48,6 @@ export function HomeScreen() {
         </View>
       </View>
     </Screen>
-  );
-}
-
-/**
- * The score dial before any scored trip: a raised disc, an empty carved groove, and a raised puck
- * holding a car icon over "--".
- */
-function PendingScoreDial() {
-  return (
-    <View
-      testID="home-score-dial"
-      accessible
-      accessibilityLabel="Safety score, pending"
-      className="size-dial items-center justify-center rounded-full bg-card shadow-raised"
-    >
-      <View className="size-dial-groove items-center justify-center rounded-full bg-groove shadow-inset">
-        <View className="size-dial-puck items-center justify-center rounded-full bg-card shadow-raised">
-          <Icon name="car-info" className="text-icon-dial text-text-muted" />
-          <Text className="text-value-lg tabular-nums text-text-secondary">--</Text>
-        </View>
-      </View>
-    </View>
   );
 }
 

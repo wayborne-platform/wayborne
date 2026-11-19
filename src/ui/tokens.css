@@ -48,6 +48,24 @@
   --color-error-text: currentColor;
   --color-chart-line: currentColor;
   --color-chart-grid: currentColor;
+  --color-success-text: currentColor;
+  --color-success-text-well: currentColor;
+  --color-error-text-well: currentColor;
+  --color-warning-text: currentColor;
+  --color-success-tint: currentColor;
+  --color-warning-tint: currentColor;
+  --color-band-excellent-text: currentColor;
+  --color-band-good-text: currentColor;
+  --color-band-fair-text: currentColor;
+  --color-band-weak-text: currentColor;
+  --color-band-poor-text: currentColor;
+
+  /* Score band fills (legacy scoreColorUtils.ts), the same in both themes. Dial arcs use them. */
+  --color-band-excellent: #30b868;
+  --color-band-good: #84c13a;
+  --color-band-fair: #f5a623;
+  --color-band-weak: #f2711c;
+  --color-band-poor: #e5484d;
 
   --shadow-*: initial;
   --inset-shadow-*: initial;
@@ -70,6 +88,10 @@
   --spacing-dial: 196px;
   --spacing-dial-groove: 176px;
   --spacing-dial-puck: 142px;
+  /* The trip screen's smaller dial: size 124, stroke 8 (legacy NeoScoreDial geometry). */
+  --spacing-dial-sm: 124px;
+  --spacing-dial-sm-groove: 112px;
+  --spacing-dial-sm-puck: 84px;
   /* Live speed chart height. */
   --spacing-chart: 220px;
 
@@ -94,10 +116,17 @@
   --text-message--line-height: 22px;
   --text-caption: 13px;
   --text-caption--line-height: 18px;
+  --text-small: 12px;
   --text-micro: 11px;
+  /* The number in the small dial: 40% of its puck, line 46%, tracking -1.2% (legacy NeoScoreDial). */
+  --text-dial-sm: 33.6px;
+  --text-dial-sm--line-height: 38.64px;
+  --text-dial-sm--font-weight: 700;
+  --tracking-dial-sm: -1.008px;
   --text-tab: 10px;
 
   /* Icon glyph sizes. Icons are font glyphs, so these are `text-*` sizes too. */
+  --text-icon-xs: 18px;
   --text-icon-sm: 20px;
   --text-icon-md: 22px;
   --text-icon-lg: 24px;
@@ -151,6 +180,22 @@
       /* Live speed chart trace and grid lines (legacy LiveSpeedChart). */
       --color-chart-line: #1e58d8;
       --color-chart-grid: rgba(0, 0, 0, 0.1);
+      /*
+       * Data colours as text, each legacy readableTextColor(fill, surface) mixed toward black to
+       * 4.5:1. "-text" sits on a card (or the page), "-well" on a well or the page.
+       */
+      --color-success-text: #22754b;
+      --color-success-text-well: #1f6b44;
+      --color-error-text-well: #b73a3e;
+      --color-warning-text: #935f07;
+      /* Fills at the legacy `18` alpha, for the habit rate tile. */
+      --color-success-tint: #3dd58818;
+      --color-warning-tint: #f59e0b18;
+      --color-band-excellent-text: #1f7844;
+      --color-band-good-text: #4f7423;
+      --color-band-fair-text: #936415;
+      --color-band-weak-text: #a94f14;
+      --color-band-poor-text: #c33d41;
 
       /* Raised: top highlight, bottom shade, faint ring, short drop, pale lift up-left. */
       --shadow-raised:
@@ -194,6 +239,17 @@
       --color-error-text: #ff6369;
       --color-chart-line: #eeeff2;
       --color-chart-grid: rgba(255, 255, 255, 0.1);
+      --color-success-text: #3dd588;
+      --color-success-text-well: #3dd588;
+      --color-error-text-well: #ff6369;
+      --color-warning-text: #fbbf24;
+      --color-success-tint: #3dd58818;
+      --color-warning-tint: #fbbf2418;
+      --color-band-excellent-text: #30b868;
+      --color-band-good-text: #84c13a;
+      --color-band-fair-text: #f5a623;
+      --color-band-weak-text: #f2711c;
+      --color-band-poor-text: #e65156;
 
       --shadow-raised:
         inset 0 0 0 1px rgba(255, 255, 255, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.11),
@@ -227,6 +283,10 @@
 /* Hairline rules between rows and cells, one device pixel wide. */
 @utility border-t-hairline {
   border-top-width: hairlineWidth();
+}
+
+@utility border-b-hairline {
+  border-bottom-width: hairlineWidth();
 }
 
 @utility border-l-hairline {
