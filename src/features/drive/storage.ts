@@ -15,6 +15,7 @@ import {
   bandOf,
   defaultSpeedingThreshold,
   isScore,
+  type Mph,
   type Score,
   type ScoringInput,
   type StoredTripFacts,
@@ -23,6 +24,7 @@ import {
   storedFactsOf,
   type TripScore,
   toMph,
+  toSpeedingThreshold,
 } from "@/features/score";
 import { type ClockTime, isClockTime } from "@/lib/clock";
 import { isTripId, type Sample, type TripId, type TripState, type TripWrite } from "./lifecycle";
@@ -127,7 +129,13 @@ const migrations = [
   `ALTER TABLE sample ADD COLUMN speed_limit_mph INTEGER
     CHECK (speed_limit_mph BETWEEN 5 AND 85 AND speed_limit_mph % 5 = 0);
   ALTER TABLE trip_score ADD COLUMN speeding_events INTEGER CHECK (speeding_events >= 0);`,
+  // Device settings, one row per setting, each value as text. A missing row is a setting the
+  // driver never changed. `speeding_threshold_mph` is the threshold trips are scored at.
+  `CREATE TABLE setting (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL) STRICT;`,
 ] as const;
+
+/** The setting row holding the speeding threshold trips are scored at. */
+const thresholdKey = "speeding_threshold_mph";
 
 /**
  * Bump whenever what storage derives per trip beside the score changes (today the distance).
@@ -306,14 +314,37 @@ const factsRow = z
     },
   }));
 
-/** Selects trip rows joined with the facts stored under the current versions and threshold. */
+/**
+ * Selects trip rows joined with the facts stored under the current versions and the threshold
+ * bound to its one parameter.
+ */
 const tripRowsSql = `SELECT trip.id, trip.adapter, trip.started_at, trip.last_sample_at, trip.ended_at,
     trip.utc_offset_minutes, trip.start_place, trip.end_place, trip.places_resolved,
     s.formula_version AS scored_by, s.score, s.event_count, s.speeding_events, s.distance_miles
   FROM trip LEFT JOIN trip_score s ON s.trip_id = trip.id
     AND s.formula_version = ${scoreFormulaVersion}
     AND s.facts_version = ${factsVersion}
-    AND s.speeding_threshold_mph = ${defaultSpeedingThreshold}`;
+    AND s.speeding_threshold_mph = ?`;
+
+const settingRow = z.object({ value: z.string() });
+
+/** One setting's stored text, or null when the row does not exist. */
+function readSetting(db: SQLiteDatabase, key: string) {
+  const row = db.getFirstSync("SELECT value FROM setting WHERE key = ?", key);
+  return row === null ? null : settingRow.parse(row).value;
+}
+
+/** Stores one setting's text, replacing any earlier value. */
+function writeSetting(db: SQLiteDatabase, key: string, value: string) {
+  db.runSync("INSERT OR REPLACE INTO setting (key, value) VALUES (?, ?)", key, value);
+}
+
+/** The stored speeding threshold, or the default when none is stored or it does not parse. */
+function readThreshold(db: SQLiteDatabase): Mph {
+  const text = readSetting(db, thresholdKey);
+  const parsed = text !== null && /^\d+$/.test(text) ? toSpeedingThreshold(Number(text)) : null;
+  return parsed ?? defaultSpeedingThreshold;
+}
 
 /** Runs one storage call, turning any SQLite or parse failure into a message. */
 function attempt<T>(action: () => T): Stored<T> {
@@ -341,10 +372,16 @@ function migrate(db: SQLiteDatabase) {
 
 /**
  * What a trip's score and distance are computed from, read from its samples in order: each
- * sample's OBD speed, position and posted limit. No phone-handling detection exists yet, so there
- * are no phone events, which the score treats as the legacy formulas treat a trip without them.
+ * sample's OBD speed, position and posted limit, scored at `threshold`. No phone-handling
+ * detection exists yet, so there are no phone events, which the score treats as the legacy
+ * formulas treat a trip without them.
  */
-function readSamples(db: SQLiteDatabase, id: TripId, utcOffsetMinutes: number | null) {
+function readSamples(
+  db: SQLiteDatabase,
+  id: TripId,
+  utcOffsetMinutes: number | null,
+  threshold: Mph,
+) {
   const rows = z
     .array(sampleRow)
     .parse(
@@ -363,7 +400,7 @@ function readSamples(db: SQLiteDatabase, id: TripId, utcOffsetMinutes: number | 
     samples,
     phoneEvents: [],
     utcOffsetMinutes,
-    speedingThreshold: defaultSpeedingThreshold,
+    speedingThreshold: threshold,
   } satisfies ScoringInput;
   const positions = samples.flatMap(({ position }) => position ?? []);
   return { input, distance: tripDistance(positions) };
@@ -383,14 +420,15 @@ function listed(tripScore: TripScore): ListedScore {
 }
 
 /**
- * Computes an ended trip's score and distance from its samples and stores them under the current
- * versions, with the facts Home reads. An unscored trip stores null score facts.
+ * Computes an ended trip's score and distance from its samples at `threshold` and stores them
+ * under the current versions and that threshold, with the facts Home reads. An unscored trip
+ * stores null score facts.
  */
-function storeScore(db: SQLiteDatabase, id: TripId) {
+function storeScore(db: SQLiteDatabase, id: TripId, threshold: Mph) {
   const row = z
     .object({ utc_offset_minutes: z.number().int().nullable() })
     .parse(db.getFirstSync("SELECT utc_offset_minutes FROM trip WHERE id = ?", id));
-  const { input, distance } = readSamples(db, id, row.utc_offset_minutes);
+  const { input, distance } = readSamples(db, id, row.utc_offset_minutes, threshold);
   const tripScore = scoreTrip(input);
   const facts = tripScore.kind === "scored" ? storedFactsOf(tripScore) : null;
   db.runSync(
@@ -403,7 +441,7 @@ function storeScore(db: SQLiteDatabase, id: TripId) {
     id,
     scoreFormulaVersion,
     factsVersion,
-    defaultSpeedingThreshold,
+    threshold,
     distance,
     facts?.score ?? null,
     tripScore.kind === "scored" ? tripScore.events.count : null,
@@ -424,11 +462,12 @@ function storeScore(db: SQLiteDatabase, id: TripId) {
 }
 
 /**
- * Rescores, in one transaction, every ended trip whose stored facts are missing or were derived
- * under another formula version, facts version or threshold. Runs each time the database opens,
- * so a formula or facts change never leaves a stale number on screen.
+ * Rescores every ended trip whose stored facts are missing or were derived under another formula
+ * version, facts version or threshold than `threshold`. Runs each time the database opens, so a
+ * formula or facts change never leaves a stale number on screen, and when the driver changes the
+ * threshold, inside the transaction that stores it.
  */
-function rescoreStale(db: SQLiteDatabase) {
+function rescoreStale(db: SQLiteDatabase, threshold: Mph) {
   const stale = z.array(idRow).parse(
     db.getAllSync(
       `SELECT trip.id FROM trip LEFT JOIN trip_score s ON s.trip_id = trip.id
@@ -436,10 +475,10 @@ function rescoreStale(db: SQLiteDatabase) {
            OR s.facts_version != ? OR s.speeding_threshold_mph != ?)`,
       scoreFormulaVersion,
       factsVersion,
-      defaultSpeedingThreshold,
+      threshold,
     ),
   );
-  if (stale.length > 0) db.withTransactionSync(() => stale.forEach(({ id }) => storeScore(db, id)));
+  stale.forEach(({ id }) => storeScore(db, id, threshold));
 }
 
 /** The facts a row stored, or null when none are current. */
@@ -461,17 +500,17 @@ function storedOf(row: TripRow): ListedFacts | null {
 }
 
 /** A trip's facts computed from its samples: an open trip's, or one with no current stored facts. */
-function measuredOf(db: SQLiteDatabase, row: TripRow): ListedFacts {
-  const { input, distance } = readSamples(db, row.id, row.utc_offset_minutes);
+function measuredOf(db: SQLiteDatabase, row: TripRow, threshold: Mph): ListedFacts {
+  const { input, distance } = readSamples(db, row.id, row.utc_offset_minutes, threshold);
   return { score: listed(scoreTrip(input)), distance };
 }
 
 /**
- * A parsed row as the list shows it. Scores the trip and measures its distance from its samples
- * when no current facts are stored.
+ * A parsed row as the list shows it. Scores the trip at `threshold` and measures its distance
+ * from its samples when no current facts are stored.
  */
-function summaryOf(db: SQLiteDatabase, row: TripRow): TripSummary {
-  const facts = storedOf(row) ?? measuredOf(db, row);
+function summaryOf(db: SQLiteDatabase, row: TripRow, threshold: Mph): TripSummary {
+  const facts = storedOf(row) ?? measuredOf(db, row, threshold);
   const places: TripPlaces =
     row.places_resolved === 1
       ? { status: "resolved", start: row.start_place, end: row.end_place }
@@ -482,8 +521,8 @@ function summaryOf(db: SQLiteDatabase, row: TripRow): TripSummary {
     : { ...base, status: "ended", endedAt: row.ended_at };
 }
 
-/** Applies one write. Called inside the transaction of `apply`. */
-function write(db: SQLiteDatabase, change: TripWrite) {
+/** Applies one write; an ending trip is scored at `threshold`. Called inside the transaction of `apply`. */
+function write(db: SQLiteDatabase, change: TripWrite, threshold: Mph) {
   switch (change.kind) {
     case "start": {
       const { trip, sample } = change;
@@ -522,7 +561,7 @@ function write(db: SQLiteDatabase, change: TripWrite) {
         change.at,
         change.id,
       );
-      storeScore(db, change.id);
+      storeScore(db, change.id, threshold);
       return;
   }
 }
@@ -573,14 +612,26 @@ export type TripStorage = {
   cachedPlaceName: (key: string) => Stored<string | null | undefined>;
   /** Caches a geocoded name, or null for a position nothing could name, under a coordinate key. */
   cachePlaceName: (key: string, name: string | null) => Stored<null>;
+  /** The threshold trips are scored at: the stored one, or the default when none is stored. */
+  speedingThreshold: () => Mph;
+  /**
+   * Stores a new speeding threshold and rescores every ended trip at it, as one transaction, so
+   * the stored threshold and the stored scores never disagree. Every later read scores at it.
+   */
+  changeSpeedingThreshold: (threshold: Mph) => Stored<null>;
+  /** A device setting's stored text, or null when it was never set. The threshold is not one of these. */
+  readSetting: (key: string) => Stored<string | null>;
+  /** Stores a device setting's text. */
+  writeSetting: (key: string, value: string) => Stored<null>;
 };
 
 /** The database once it opened. A failed open is not kept, so the next call tries again. */
 let opened: TripStorage | null = null;
 
 /**
- * Opens the trip database, migrating it and rescoring stale trips first, or returns the one
- * already open. The recorder writes through it and the trip screen reads through it.
+ * Opens the trip database, migrating it and rescoring stale trips at the stored threshold first,
+ * or returns the one already open. The recorder writes through it, the trip screen reads through
+ * it, and the settings feature keeps its device settings in it.
  */
 export function openTripStorage(): Stored<TripStorage> {
   if (opened) return { ok: true, value: opened };
@@ -588,7 +639,8 @@ export function openTripStorage(): Stored<TripStorage> {
     const db = openDatabaseSync("wayborne.db");
     db.execSync("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
     migrate(db);
-    rescoreStale(db);
+    let threshold = readThreshold(db);
+    db.withTransactionSync(() => rescoreStale(db, threshold));
     return {
       mintTripId: () => idRow.parse(db.getFirstSync("SELECT lower(hex(randomblob(16))) AS id")).id,
       loadState: () =>
@@ -604,25 +656,31 @@ export function openTripStorage(): Stored<TripStorage> {
       apply: (writes) =>
         attempt(() => {
           if (writes.length > 0)
-            db.withTransactionSync(() => writes.forEach((change) => write(db, change)));
+            db.withTransactionSync(() => writes.forEach((change) => write(db, change, threshold)));
           return null;
         }),
       listTrips: (limit) =>
         attempt(() => ({
           trips: z
             .array(tripRow)
-            .parse(db.getAllSync(`${tripRowsSql} ORDER BY trip.started_at DESC LIMIT ?`, limit))
-            .map((row) => summaryOf(db, row)),
+            .parse(
+              db.getAllSync(
+                `${tripRowsSql} ORDER BY trip.started_at DESC LIMIT ?`,
+                threshold,
+                limit,
+              ),
+            )
+            .map((row) => summaryOf(db, row, threshold)),
           total: countRow.parse(db.getFirstSync("SELECT COUNT(*) AS total FROM trip")).total,
         })),
       readTrip: (id) =>
         attempt(() => {
-          const found = db.getFirstSync(`${tripRowsSql} WHERE trip.id = ?`, id);
+          const found = db.getFirstSync(`${tripRowsSql} WHERE trip.id = ?`, threshold, id);
           if (found === null) return null;
           const row = tripRow.parse(found);
           return {
-            summary: summaryOf(db, row),
-            input: readSamples(db, row.id, row.utc_offset_minutes).input,
+            summary: summaryOf(db, row, threshold),
+            input: readSamples(db, row.id, row.utc_offset_minutes, threshold).input,
           };
         }),
       scoredTrips: (since, newest) =>
@@ -640,7 +698,7 @@ export function openTripStorage(): Stored<TripStorage> {
                    ORDER BY started_at DESC LIMIT ?))
                ORDER BY trip.started_at DESC`,
               scoreFormulaVersion,
-              defaultSpeedingThreshold,
+              threshold,
               since,
               newest,
             ),
@@ -680,6 +738,24 @@ export function openTripStorage(): Stored<TripStorage> {
       cachePlaceName: (key, name) =>
         attempt(() => {
           db.runSync("INSERT OR REPLACE INTO place_name (key, name) VALUES (?, ?)", key, name);
+          return null;
+        }),
+      speedingThreshold: () => threshold,
+      changeSpeedingThreshold: (next) =>
+        attempt(() => {
+          db.withTransactionSync(() => {
+            writeSetting(db, thresholdKey, String(next));
+            rescoreStale(db, next);
+          });
+          threshold = next;
+          return null;
+        }),
+      readSetting: (key) => attempt(() => readSetting(db, key)),
+      writeSetting: (key, value) =>
+        attempt(() => {
+          if (key === thresholdKey)
+            throw new Error("Change the threshold with changeSpeedingThreshold.");
+          writeSetting(db, key, value);
           return null;
         }),
     };

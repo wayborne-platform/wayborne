@@ -20,5 +20,6 @@ export {
   scoreTrip,
   type TripMetrics,
   type TripScore,
+  toSpeedingThreshold,
 } from "./scoreTrip";
-export { type Band, bandOf, isScore, type Score, toMph } from "./units";
+export { type Band, bandOf, isScore, type Mph, type Score, toMph } from "./units";
