@@ -2,7 +2,8 @@ import { Text, View } from "react-native";
 
 /**
  * A section title, with an optional one-line explanation under it, set on the page above the
- * section's content. `className` sets the space between the heading and that content.
+ * section's content. `className` sets the space between the heading and that content. The
+ * subtitle has testID `<testID>-subtitle`.
  */
 export function SectionHeading({
   testID,
@@ -21,7 +22,9 @@ export function SectionHeading({
         {title}
       </Text>
       {subtitle === null ? null : (
-        <Text className="mt-0.5 text-caption text-text-secondary">{subtitle}</Text>
+        <Text testID={`${testID}-subtitle`} className="mt-0.5 text-caption text-text-secondary">
+          {subtitle}
+        </Text>
       )}
     </View>
   );
