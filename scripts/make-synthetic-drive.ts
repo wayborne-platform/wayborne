@@ -12,6 +12,12 @@
  * The route integrates the same speeds along a polyline of great-circle legs that bends only at
  * whole seconds, so the haversine distance between any two positions on one leg is exactly the
  * distance the speeds imply, and the sum over consecutive positions is the whole drive's.
+ *
+ * Posted limits follow the route by position (position i is where sample i starts). Scenarios
+ * assert them, so keep them unless you change the scenarios too:
+ *   positions 0 to 59: 45 mph, so plateau A (44.7 mph) is at the limit
+ *   positions 60 to 103: 50 mph, so plateau B (62.1 mph) is 12 mph over it
+ *   positions 104 to 239: no known limit (the city stretch, the motorway and the stop)
  */
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -20,6 +26,7 @@ import type {
   DriveRoute,
   DriveSample,
   DriveTimeline,
+  PostedLimitStretch,
 } from "../fixtures/drives/drive.ts";
 
 /** One stretch of the plan: speed moves linearly from the previous stretch's end to `toKmh`. */
@@ -142,7 +149,13 @@ const route = {
   ],
 } satisfies DriveRoute;
 
-const drive = { intervalMs: 1_000, samples, route } satisfies DriveTimeline;
+const postedLimits = [
+  { fromPosition: 0, toPosition: 59, mph: 45 },
+  { fromPosition: 60, toPosition: 103, mph: 50 },
+  { fromPosition: 104, toPosition: positions.length - 1, mph: null },
+] satisfies PostedLimitStretch[];
+
+const drive = { intervalMs: 1_000, samples, route, postedLimits } satisfies DriveTimeline;
 const file = path.resolve(import.meta.dirname, "../fixtures/drives/synthetic-commute.json");
 await writeFile(file, `${JSON.stringify(drive, null, 2)}\n`);
 console.log(

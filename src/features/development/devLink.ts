@@ -1,5 +1,5 @@
 import { startAdapterSession } from "@/features/adapter";
-import { replaceLocationProvider } from "@/features/location";
+import { deviceLocation, replaceLocationProvider } from "@/features/location";
 import { acceleratedClock, isClockTime } from "@/lib/clock";
 import { type DriveName, drives } from "../../../fixtures/drives";
 import type { DriveTimeline } from "../../../fixtures/drives/drive";
@@ -7,12 +7,15 @@ import { createPlayhead, type Playhead } from "./playhead";
 import { createReplayLocation, type LocationReplay } from "./replayLocation";
 import { createReplayTransport } from "./replayTransport";
 
-/** A replay a link asks for: the drive, where it plays, when the adapter drops, and its location. */
+/**
+ * A replay a link asks for: the drive, where it plays, when the adapter drops, and its location:
+ * replayed, or the phone's own with the device's posted limits.
+ */
 type Replay = {
   drive: DriveTimeline;
   playhead: Playhead;
   dropsAtSecond: number | null;
-  location: LocationReplay;
+  location: LocationReplay | { kind: "device" };
 };
 
 /** The link path this file answers, after the scheme: `dev/scenario?<query>`. */
@@ -50,8 +53,11 @@ function localTimeParam(query: URLSearchParams) {
  * Parses the query of a dev scenario link:
  * `drive=<name>` (required), `speed=<times real time>` (default 1), `start=<drive second>`
  * (default 0), `fault=<connection-drops|location-stops>&faultAt=<drive second>`,
- * `location=<route|none>` (default route: the phone follows the drive's route; none: it never
- * gets a fix), `clockFrom=<epoch ms>`, and `clockAt=<local YYYY-MM-DDTHH:mm>`.
+ * `location=<route|none|device>` (default route: the phone follows the drive's route; none: it
+ * never gets a fix; device: the phone's own location, place names and Valhalla limits, which
+ * needs the network), `limits=<route|none>` (default route: the fixture's posted limits along the
+ * route; none: no limit is ever known; only with location=route), `clockFrom=<epoch ms>`, and
+ * `clockAt=<local YYYY-MM-DDTHH:mm>`.
  * `connection-drops` loses the adapter for good at `faultAt`; `location-stops` delivers no fix
  * from `faultAt` on.
  * Without `clockFrom` the drive starts at `start` when the adapter connects. With it, the sped-up
@@ -90,8 +96,16 @@ function parseQuery(query: URLSearchParams): Parsed {
   if (faultName !== null && (faultAt === null || faultAt < 0))
     return { ok: false, problem: `fault=${faultName} needs faultAt=<drive second>.` };
   const locationName = query.get("location") ?? "route";
-  if (locationName !== "route" && locationName !== "none")
-    return { ok: false, problem: `location must be route or none. Got "${locationName}".` };
+  if (locationName !== "route" && locationName !== "none" && locationName !== "device")
+    return {
+      ok: false,
+      problem: `location must be route, none or device. Got "${locationName}".`,
+    };
+  const limitsName = query.get("limits") ?? "route";
+  if (limitsName !== "route" && limitsName !== "none")
+    return { ok: false, problem: `limits must be route or none. Got "${limitsName}".` };
+  if (query.has("limits") && locationName !== "route")
+    return { ok: false, problem: "limits only applies to location=route." };
   const clock = acceleratedClock(speed, clockFrom, reading);
   return {
     ok: true,
@@ -104,9 +118,13 @@ function parseQuery(query: URLSearchParams): Parsed {
       ),
       dropsAtSecond: faultName === "connection-drops" ? faultAt : null,
       location:
-        locationName === "none"
-          ? { kind: "none" }
-          : { kind: "route", stopsAtSecond: faultName === "location-stops" ? faultAt : null },
+        locationName === "route"
+          ? {
+              kind: "route",
+              stopsAtSecond: faultName === "location-stops" ? faultAt : null,
+              limits: limitsName,
+            }
+          : { kind: locationName },
     },
   };
 }
@@ -124,7 +142,9 @@ export function openDevLink(url: string) {
   const parsed = parseQuery(new URLSearchParams(match[1] ?? ""));
   if (parsed.ok) {
     const { drive, playhead, dropsAtSecond, location } = parsed.replay;
-    replaceLocationProvider(createReplayLocation(drive, playhead, location));
+    replaceLocationProvider(
+      location.kind === "device" ? deviceLocation : createReplayLocation(drive, playhead, location),
+    );
     startAdapterSession(createReplayTransport({ drive, playhead, dropsAtSecond }));
   } else console.warn(`Dev link ignored: ${parsed.problem}`);
   return "/live";

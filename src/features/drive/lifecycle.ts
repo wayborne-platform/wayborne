@@ -1,5 +1,5 @@
 import { type Reading, speedInMph } from "@/features/adapter";
-import type { Position } from "@/features/location";
+import type { Position, PostedMph } from "@/features/location";
 import type { ClockTime } from "@/lib/clock";
 
 /*
@@ -52,25 +52,36 @@ export type TripState =
 export type TripEvent =
   /**
    * The adapter session is ready with a new reading. `position` is where the phone was then, or
-   * null when no fresh fix was paired with it.
+   * null when no fresh fix was paired with it, and `speedLimit` the posted limit there, or null
+   * when none is known or there is no position.
    */
-  | { type: "reading"; adapter: string; reading: Reading; position: Position | null }
+  | {
+      type: "reading";
+      adapter: string;
+      reading: Reading;
+      position: Position | null;
+      speedLimit: PostedMph | null;
+    }
   /** The adapter session was lost or stopped. */
   | { type: "adapter-gone" }
   /** Time passed: a timer fired. */
   | { type: "check"; now: ClockTime };
 
-/** One reading as written. Storage numbers samples within their trip. A sample without a fix has no position. */
+/**
+ * One reading as written. Storage numbers samples within their trip. A sample without a fix has no
+ * position, and a sample without a known limit at its position has no limit.
+ */
 export type Sample = {
   at: ClockTime;
   speedKmh: number;
   rpm: number;
   throttlePercent: number;
   position: Position | null;
+  speedLimit: PostedMph | null;
 };
 
-/** A reading and the position paired with it. */
-type Located = { reading: Reading; position: Position | null };
+/** A reading and the position and limit paired with it. */
+type Located = { reading: Reading; position: Position | null; speedLimit: PostedMph | null };
 
 /** A change storage must make. A decision's writes apply in order, all or none. */
 export type TripWrite =
@@ -87,13 +98,14 @@ export type Decision = { state: TripState; writes: readonly TripWrite[] };
 
 const unchanged = (state: TripState): Decision => ({ state, writes: [] });
 
-function sampleOf({ reading, position }: Located): Sample {
+function sampleOf({ reading, position, speedLimit }: Located): Sample {
   return {
     at: reading.receivedAt,
     speedKmh: reading.speed.kmh,
     rpm: reading.rpm,
     throttlePercent: reading.throttlePercent,
     position,
+    speedLimit,
   };
 }
 

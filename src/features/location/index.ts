@@ -1,4 +1,5 @@
-// The phone's location while a drive records, permission to read it, and place names for trip titles.
+// The phone's location while a drive records, permission to read it, place names for trip titles,
+// and the posted speed limit where the phone is.
 export {
   distanceBetween,
   isMetres,
@@ -9,6 +10,7 @@ export {
   toPosition,
   tripDistance,
 } from "./geo";
+export { deviceLocation } from "./deviceLocation";
 export {
   type Fix,
   type LocationProvider,
@@ -17,6 +19,14 @@ export {
   replaceLocationProvider,
   requestLocationPermission,
   useLocationPermission,
+  useSpeedLimit,
   watchLocation,
   watchLocationPermission,
 } from "./source";
+export {
+  isPostedMph,
+  type PostedLimit,
+  type PostedMph,
+  type SpeedLimits,
+  unknownLimit,
+} from "./speedLimit";

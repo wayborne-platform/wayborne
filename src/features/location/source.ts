@@ -3,6 +3,13 @@ import { create } from "zustand";
 import type { Cancel, Clock, ClockTime } from "@/lib/clock";
 import { deviceLocation } from "./deviceLocation";
 import type { Metres, MetresPerSecond, Position } from "./geo";
+import {
+  followSpeedLimits,
+  type LimitFollower,
+  type PostedLimit,
+  type SpeedLimits,
+  unknownLimit,
+} from "./speedLimit";
 
 /** One position report. `at` is on the clock the watcher passed, never the platform's own time. */
 export type Fix = {
@@ -11,6 +18,8 @@ export type Fix = {
   gpsSpeed: MetresPerSecond | null;
   /** Radius of uncertainty, or null when the platform gave none. */
   accuracy: Metres | null;
+  /** Direction of travel in degrees from north, or null when the platform gave none. */
+  heading: number | null;
   at: ClockTime;
 };
 
@@ -40,21 +49,34 @@ type LocationSource = {
  */
 type PlaceNames = { nameOf(position: Position): Promise<string | null> };
 
-/** A location source and the geocoder that goes with it. */
-export type LocationProvider = { source: LocationSource; placeNames: PlaceNames };
+/** A location source and the geocoder and posted limits that go with it. */
+export type LocationProvider = {
+  source: LocationSource;
+  placeNames: PlaceNames;
+  speedLimits: SpeedLimits;
+};
 
 /**
- * The one location store: the provider in use and its permission, null until first read. Only
- * this module writes it.
+ * The one location store: the provider in use, its permission (null until first read), and the
+ * posted limit at the latest fix while a watch runs. Only this module writes it.
  */
 const useLocationStore = create<{
   provider: LocationProvider;
   permission: LocationPermission | null;
-}>(() => ({ provider: deviceLocation, permission: null }));
+  limit: PostedLimit;
+}>(() => ({ provider: deviceLocation, permission: null, limit: unknownLimit }));
 
 /** Reads the location permission in a component. Null until it has been read once. */
 export function useLocationPermission() {
   return useLocationStore((store) => store.permission);
+}
+
+/**
+ * Reads the posted limit where the phone is now in a component: the newest lookup's answer while
+ * the latest fix is within 60 m of where it was asked, else unknown. Unknown while no drive records.
+ */
+export function useSpeedLimit() {
+  return useLocationStore((store) => store.limit);
 }
 
 /** Reads the provider's permission into the store, unless the provider changed meanwhile. */
@@ -104,24 +126,51 @@ export function replaceLocationProvider(provider: LocationProvider) {
   void refreshPermission();
 }
 
+/** Whether two limits read the same. */
+function sameLimit(first: PostedLimit, second: PostedLimit) {
+  return first.kind === "known"
+    ? second.kind === "known" && first.mph === second.mph
+    : second.kind === "unknown";
+}
+
 /**
- * Watches location on the current provider, stamping fixes on `clock`, until the returned
- * function is called. When permission turns granted while it runs, the watch starts again, so a
- * driver who allows location mid-drive gets fixes from then on. The trip recorder is the only
- * caller, and only while a trip records.
+ * Watches location on the current provider, stamping fixes on `clock`, and looks up the posted
+ * limit at the latest fix every 5 s of `clock` (see `followSpeedLimits`), until stopped. When
+ * permission turns granted while it runs, the watch starts again, so a driver who allows location
+ * mid-drive gets fixes from then on. It keeps the store's limit at the latest fix for Live, and
+ * clears it when stopped. The trip recorder is the only caller, and only while a trip records.
  */
-export function watchLocation(clock: Clock, onFix: (fix: Fix) => void): Cancel {
+export function watchLocation(clock: Clock, onFix: (fix: Fix) => void): LimitFollower {
   const { provider } = useLocationStore.getState();
-  let stopWatch = provider.source.watch(clock, onFix);
+  let latestFix: Fix | null = null;
+  let limits: LimitFollower | null = null;
+  const publish = () => {
+    const limit = limits?.limitAt(latestFix?.position ?? null) ?? unknownLimit;
+    if (!sameLimit(limit, useLocationStore.getState().limit)) useLocationStore.setState({ limit });
+  };
+  const deliver = (fix: Fix) => {
+    latestFix = fix;
+    publish();
+    onFix(fix);
+  };
+  // The watch first, so a fix it delivers at once is there for the first lookup.
+  let stopWatch = provider.source.watch(clock, deliver);
+  const follower = followSpeedLimits(clock, provider.speedLimits, () => latestFix, publish);
+  limits = follower;
   const unsubscribe = useLocationStore.subscribe((store, previous) => {
     if (store.permission?.status === "granted" && previous.permission?.status !== "granted") {
       stopWatch();
-      stopWatch = provider.source.watch(clock, onFix);
+      stopWatch = provider.source.watch(clock, deliver);
     }
   });
-  return () => {
-    unsubscribe();
-    stopWatch();
+  return {
+    limitAt: follower.limitAt,
+    stop() {
+      unsubscribe();
+      stopWatch();
+      follower.stop();
+      useLocationStore.setState({ limit: unknownLimit });
+    },
   };
 }
 

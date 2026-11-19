@@ -2177,5 +2177,22 @@
         "longitude": -122.253807
       }
     ]
-  }
+  },
+  "postedLimits": [
+    {
+      "fromPosition": 0,
+      "toPosition": 59,
+      "mph": 45
+    },
+    {
+      "fromPosition": 60,
+      "toPosition": 103,
+      "mph": 50
+    },
+    {
+      "fromPosition": 104,
+      "toPosition": 239,
+      "mph": null
+    }
+  ]
 }

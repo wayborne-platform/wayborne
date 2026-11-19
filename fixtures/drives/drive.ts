@@ -3,13 +3,20 @@
  * `speedKmh` is PID 0D's byte, `rpm` is PID 0C's value (a multiple of 0.25), and `throttlePercent`
  * is PID 11 rounded to one decimal, which re-encodes to the same byte. The replay holds each sample
  * until the next one, and the car stops answering after the last. `route`, when present, is where
- * the phone was.
+ * the phone was, and `postedLimits` the limits a lookup finds along it.
  */
 export type DriveTimeline = {
   intervalMs: number;
   samples: readonly DriveSample[];
   route?: DriveRoute;
+  postedLimits?: readonly PostedLimitStretch[];
 };
+
+/**
+ * The posted limit along route positions `fromPosition` to `toPosition`, both included, in mph, or
+ * null where no limit is known. Stretches are in route order and cover every position.
+ */
+export type PostedLimitStretch = { fromPosition: number; toPosition: number; mph: number | null };
 
 /** A latitude and longitude in decimal degrees. */
 export type DrivePoint = { latitude: number; longitude: number };
