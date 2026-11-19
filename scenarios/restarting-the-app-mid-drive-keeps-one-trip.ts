@@ -8,8 +8,8 @@ const speed = 5;
 /**
  * The drive second at `clockFrom`. The host sets `clockFrom`, but the phone's clock places the
  * drive, and the emulator's clock drifts up to about a second either side of the host's. Starting
- * 8 s in keeps the drive past second 0 when the link lands (before it the fixture has no sample, the
- * virtual car answers NO DATA and the session gives up) and the first reading under 30 s in.
+ * 8 s in keeps the link landing past second 0 whatever the drift, so the first reading is on the
+ * drive (before second 0 the virtual car stands as at second 0), and under 30 s in.
  */
 const start = 8;
 /** The drive second, by the host's clock, at which the app is killed. */
