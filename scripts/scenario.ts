@@ -72,6 +72,11 @@ export type Driver = {
    */
   answerDialog(button: string, timeoutMs?: number): Promise<void>;
   /**
+   * Waits up to `timeoutMs` for a system dialog, such as a dev link's result, and fails the step
+   * unless one of its texts (title, message or a button) equals `text`. The dialog stays open.
+   */
+  expectDialog(text: string, timeoutMs?: number): Promise<void>;
+  /**
    * Grants, denies or resets one of the app's permissions in the system. On Android denying or
    * resetting a granted permission kills the app; relaunch it afterwards.
    */
@@ -336,6 +341,21 @@ function makeDriver(
     async answerDialog(button, timeoutMs = 10_000) {
       await device(["alert", "wait", String(timeoutMs)], timeoutMs + 30_000);
       await device(["press", `label=${JSON.stringify(button)}`]);
+    },
+    async expectDialog(text, timeoutMs = 10_000) {
+      await device(["alert", "wait", String(timeoutMs)], timeoutMs + 30_000);
+      const alert = at(await device(["alert", "get"]), "alert");
+      const buttons = at(alert, "buttons");
+      // agent-device reports an Android dialog's message as its title and its title as a button.
+      const texts = [
+        at(alert, "title"),
+        at(alert, "message"),
+        ...(Array.isArray(buttons) ? buttons : []),
+      ].filter((candidate): candidate is string => typeof candidate === "string");
+      if (!texts.includes(text))
+        throw new Error(
+          `The dialog should show ${JSON.stringify(text)} but shows ${JSON.stringify(texts)}.`,
+        );
     },
     async setPermission(action, permission) {
       await device(["settings", "permission", action, permission, "--app", app.appId]);

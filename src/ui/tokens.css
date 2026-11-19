@@ -59,6 +59,12 @@
   --color-band-fair-text: currentColor;
   --color-band-weak-text: currentColor;
   --color-band-poor-text: currentColor;
+  --color-code-chip: currentColor;
+  --color-severity-high-chip: currentColor;
+  --color-severity-medium-chip: currentColor;
+  --color-severity-low-chip: currentColor;
+  --color-error-chip: currentColor;
+  --color-warning-chip: currentColor;
 
   /* Score band fills (legacy scoreColorUtils.ts), the same in both themes. Dial arcs use them. */
   --color-band-excellent: #30b868;
@@ -147,6 +153,10 @@
   --tracking-dial: -1.704px;
   /* The band word in Home's dial pill. */
   --tracking-label: 0.2px;
+  /* A trouble code in the check engine sheet's code chip (legacy TroubleCodesSheet.tsx). */
+  --tracking-code: 0.3px;
+  /* The sheet's "Likely fixes, most common first" heading. */
+  --tracking-heading: 0.4px;
   --text-tab: 10px;
   /* A bottom sheet's title and the line under it (legacy AdapterSelectionModal.tsx). */
   --text-sheet-title: 24px;
@@ -158,6 +168,9 @@
   --text-action: 18px;
   --text-action--font-weight: 600;
 
+  /* Live's check engine card prints codes in the platform monospace face, as the legacy card did. */
+  --font-mono: monospace;
+
   /* Icon glyph sizes. Icons are font glyphs, so these are `text-*` sizes too. */
   --text-icon-2xs: 15px;
   --text-icon-xs: 18px;
@@ -167,6 +180,9 @@
   --text-icon-trend: 23px;
   --text-icon-dial: 31px;
   --text-icon-state: 42px;
+  /* The check engine sheet's title glyph and its state glyphs (legacy TroubleCodesSheet.tsx). */
+  --text-icon-sheet: 26px;
+  --text-icon-message: 36px;
 
   /* Radii. Circles use `rounded-full`. */
   --radius-track: 3px;
@@ -238,6 +254,17 @@
       --color-band-fair-text: #936415;
       --color-band-weak-text: #a94f14;
       --color-band-poor-text: #c33d41;
+      /*
+       * Trouble code chips: the severity colour (error, warning, success), or text-secondary
+       * without one, at the legacy `2E` alpha in the sheet; error and warning at `47` on Live's
+       * check engine card.
+       */
+      --color-code-chip: #5760712e;
+      --color-severity-high-chip: #e5484d2e;
+      --color-severity-medium-chip: #f59e0b2e;
+      --color-severity-low-chip: #3dd5882e;
+      --color-error-chip: #e5484d47;
+      --color-warning-chip: #f59e0b47;
 
       /* Raised: top highlight, bottom shade, faint ring, short drop, pale lift up-left. */
       --shadow-raised:
@@ -292,6 +319,12 @@
       --color-band-fair-text: #f5a623;
       --color-band-weak-text: #f2711c;
       --color-band-poor-text: #e65156;
+      --color-code-chip: #9da3ae2e;
+      --color-severity-high-chip: #ff63692e;
+      --color-severity-medium-chip: #fbbf242e;
+      --color-severity-low-chip: #3dd5882e;
+      --color-error-chip: #ff636947;
+      --color-warning-chip: #fbbf2447;
 
       --shadow-raised:
         inset 0 0 0 1px rgba(255, 255, 255, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.11),

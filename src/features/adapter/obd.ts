@@ -13,7 +13,7 @@ export const canProtocols = [6, 7, 8, 9] as const;
 export type CanProtocol = (typeof canProtocols)[number];
 
 /** Ordinary command timeout. The ELM327 answers within its own 205 ms CAN timeout, so this is generous. */
-const commandTimeoutMs = 5_000;
+export const commandTimeoutMs = 5_000;
 
 /** ATZ resets the adapter. It answers with its banner, such as "ELM327 v1.3a". */
 export const reset: Command<string> = {
@@ -79,8 +79,21 @@ function modeOne<T>(
   };
 }
 
-/** 0100: the supported-PID mask. Any valid answer proves the car speaks the selected protocol. */
-export const supportedPids = modeOne(0x00, 4, () => null);
+/**
+ * 01<base> for base 00, 20 ... C0: the supported-PID mask for PIDs base+1 to base+32, decoded to
+ * the PIDs whose bit is set. Bit 7 of byte A is base+1, bit 0 of byte D is base+32 (legacy
+ * elm327Protocol.ts decodeSupportedModeOnePids).
+ */
+export function supportedPidRange(base: number): Command<number[]> {
+  return modeOne(base, 4, (byte) =>
+    Array.from({ length: 32 }, (_, index) => base + index + 1).filter(
+      (_, index) => (byte(Math.floor(index / 8)) & (0x80 >> (index % 8))) !== 0,
+    ),
+  );
+}
+
+/** 0100: the first supported-PID mask. Any valid answer proves the car speaks the selected protocol. */
+export const supportedPids = supportedPidRange(0x00);
 
 /** 010D: vehicle speed, byte A in km/h. */
 export const vehicleSpeed = modeOne(0x0d, 1, (byte): Speed => ({ kmh: byte(0) }));

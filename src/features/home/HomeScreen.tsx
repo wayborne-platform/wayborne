@@ -1,5 +1,6 @@
 import { router } from "expo-router";
 import { Pressable, Text, View } from "react-native";
+import { CheckEngineButton } from "@/features/diagnostics";
 import { retryTripList, type TripSummary, useTripList } from "@/features/drive";
 import type { FactorKey, HabitTrend, RollingScore } from "@/features/score";
 import { formatWhen, tripTitle } from "@/features/trips";
@@ -25,7 +26,7 @@ const emptyHabits: HabitTrend = { tripCount: 0, points: [], rows: [], trend: { k
 const recentTripCount = 2;
 
 /**
- * The Home tab: the title with the Settings button, the rolling safety score with its band, the summary and tip lines, the four group
+ * The Home tab: the title with the check engine and Settings buttons, the rolling safety score with its band, the summary and tip lines, the four group
  * tiles, the two newest trips, and the driving habits panel. It only reads what the recorder
  * keeps up to date, so a trip that ends shows here without a refresh. With no trip in the last
  * 30 days it is the first-run Home. Rendered by the `app/index.tsx` route.
@@ -40,6 +41,7 @@ export function HomeScreen() {
           <ScreenTitle testID="home-title">Home</ScreenTitle>
         </View>
         <View className="flex-row items-center pt-0.5">
+          <CheckEngineButton />
           <HeaderIconButton
             testID="home-settings"
             icon="cog-outline"

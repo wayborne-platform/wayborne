@@ -3,9 +3,15 @@ import { create } from "zustand";
 import type { Cancel, Clock, ClockTime } from "@/lib/clock";
 import { createBleCentral } from "./bleCentral";
 import type { AdapterId, BluetoothAccess, Central, FoundAdapter, Scan } from "./central";
-import { createChannel } from "./elm327";
+import { type CommandError, createChannel } from "./elm327";
 import { type LostProblem, type Reading, readLiveData, setUpAdapter } from "./elmSession";
 import type { CanProtocol, Speed } from "./obd";
+import {
+  type CheckEngineRead,
+  readTroubleCodes,
+  type SensorScan,
+  scanSupportedPids,
+} from "./obdDiagnostics";
 import {
   decideReconnect,
   type LastFailure,
@@ -101,6 +107,8 @@ type Controller = {
   retry(): Promise<ConnectOutcome>;
   forget(): void;
   stop(): void;
+  readCheckEngine(): Promise<CheckEngineRead>;
+  scanSensors(): Promise<SensorScan>;
 };
 
 /**
@@ -351,10 +359,43 @@ function runController(memory: AdapterMemory, central: Central): Controller {
   };
 
   /**
+   * Retires a channel whose command got no usable reply and sets the session up again over the
+   * same link: at once the first time, on the backoff when a set-up-again session fails before any
+   * poll succeeds (legacy retireFailedChannel). A failed poll and a diagnostic read that timed out
+   * both end here. A closed channel is the link dropping, which `onLinkLost` handles instead.
+   */
+  const retireChannel = (ch: ReturnType<typeof createChannel>, error: CommandError) => {
+    if (channel !== ch || stopped || error.kind === "closed") return;
+    cancelPoll();
+    ch.close();
+    channel = null;
+    sessionLive = false;
+    problem =
+      error.kind === "adapter-error"
+        ? { reason: "vehicle_not_responding", error }
+        : { reason: "adapter_not_responding", error };
+    publishResting();
+    sessionFailures += 1;
+    if (sessionFailures === 1) scheduleReconnect(true);
+    else {
+      failures = sessionFailures - 1;
+      scheduleReconnect();
+    }
+  };
+
+  /**
+   * The channel of the session delivering data, for a diagnostic read, or null without one. A
+   * read asked for while an attempt is under way waits it out first, as the legacy
+   * requireCommandChannel waited for a reconnect in flight.
+   */
+  const liveChannel = async () => {
+    if (!sessionLive && attempts > 0) await inFlight.catch(() => undefined);
+    return sessionLive && !stopped ? channel : null;
+  };
+
+  /**
    * Polls one reading, publishes it, and schedules the next poll for one second after this one
-   * started. A failed poll retires the channel and sets the session up again over the same link:
-   * at once the first time, on the backoff when a set-up-again session fails before any poll
-   * succeeds (legacy retireFailedChannel). A closed channel is the link dropping, handled there.
+   * started. A failed poll retires the channel.
    */
   const poll = async (
     ch: ReturnType<typeof createChannel>,
@@ -365,22 +406,7 @@ function runController(memory: AdapterMemory, central: Central): Controller {
     const read = await readLiveData(ch, clock);
     if (channel !== ch || stopped) return;
     if (!read.ok) {
-      if (read.error.kind === "closed") return;
-      cancelPoll();
-      ch.close();
-      channel = null;
-      sessionLive = false;
-      problem =
-        read.error.kind === "adapter-error"
-          ? { reason: "vehicle_not_responding", error: read.error }
-          : { reason: "adapter_not_responding", error: read.error };
-      publishResting();
-      sessionFailures += 1;
-      if (sessionFailures === 1) scheduleReconnect(true);
-      else {
-        failures = sessionFailures - 1;
-        scheduleReconnect();
-      }
+      retireChannel(ch, read.error);
       return;
     }
     sessionFailures = 0;
@@ -685,6 +711,27 @@ function runController(memory: AdapterMemory, central: Central): Controller {
           .forget(id)
           .catch((error: unknown) => console.warn("Could not remove the pairing:", error));
     },
+    /**
+     * Reads the lamp and the trouble codes over the live session's channel, between polls. A
+     * command that timed out retires the channel as a failed poll does.
+     */
+    async readCheckEngine(): Promise<CheckEngineRead> {
+      const ch = await liveChannel();
+      if (!ch) return { ok: false, failure: { reason: "not-connected" } };
+      const read = await readTroubleCodes(ch, clock);
+      if (read.ok) return { ok: true, report: read.value };
+      if (read.error.kind === "timeout") retireChannel(ch, read.error);
+      return { ok: false, failure: { reason: "adapter-stopped", error: read.error } };
+    },
+    /** Reads the supported-PID masks over the live session's channel, between polls. */
+    async scanSensors(): Promise<SensorScan> {
+      const ch = await liveChannel();
+      if (!ch) return { ok: false, failure: { reason: "not-connected" } };
+      const scan = await scanSupportedPids(ch);
+      if (scan.ok) return { ok: true, sensors: scan.value };
+      if (scan.error.kind === "timeout") retireChannel(ch, scan.error);
+      return { ok: false, failure: { reason: "failed", error: scan.error } };
+    },
     stop() {
       generation += 1;
       clearTimer();
@@ -749,6 +796,29 @@ export function retryAdapter() {
   return (
     useAdapterStore.getState().controller?.retry() ??
     Promise.resolve<ConnectOutcome>({ ok: false, problem: null })
+  );
+}
+
+/**
+ * Reads the check-engine lamp and the stored, pending and permanent trouble codes once, through
+ * the session's one command channel. Not connected when no session is delivering data. The
+ * diagnostics feature decides when to call it.
+ */
+export function readCheckEngine() {
+  return (
+    useAdapterStore.getState().controller?.readCheckEngine() ??
+    Promise.resolve<CheckEngineRead>({ ok: false, failure: { reason: "not-connected" } })
+  );
+}
+
+/**
+ * Scans which standard sensors the car reports, through the session's one command channel, for
+ * car setup. Not connected when no session is delivering data.
+ */
+export function scanSensorSupport() {
+  return (
+    useAdapterStore.getState().controller?.scanSensors() ??
+    Promise.resolve<SensorScan>({ ok: false, failure: { reason: "not-connected" } })
   );
 }
 

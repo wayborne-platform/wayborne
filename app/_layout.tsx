@@ -1,5 +1,6 @@
 import { Stack } from "expo-router";
 import { startAdapter } from "@/features/adapter";
+import { startCheckEngine } from "@/features/diagnostics";
 import {
   readDeviceSetting,
   removeDeviceSetting,
@@ -30,13 +31,15 @@ function startAdapterSession() {
 /**
  * Root layout on every platform: a stack with the tabs at the bottom, the trip screen above
  * them, sliding up full screen as the legacy trip detail did, and the Settings menu, which fades
- * in over whatever opened it. It starts the trip recorder and the adapter session, keeps the
+ * in over whatever opened it. It starts the trip recorder, the adapter session and its check
+ * engine reads, keeps the
  * location permission current for as long as the app runs, and shows the "Connected!" banner
  * over everything.
  */
 export default function RootLayout() {
   useWhileMounted(startTripRecorder);
   useWhileMounted(startAdapterSession);
+  useWhileMounted(startCheckEngine);
   useWhileMounted(watchLocationPermission);
   return (
     <UiRoot>
