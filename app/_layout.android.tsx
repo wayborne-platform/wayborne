@@ -11,7 +11,8 @@ const tabs = [
 ] as const satisfies readonly FloatingTab[];
 
 /**
- * Root layout on Android: the three tabs under the custom floating tab bar.
+ * Root layout on Android: the three tabs under the custom floating tab bar. It starts the trip
+ * recorder for as long as the app runs.
  * Every other platform uses `_layout.tsx`, the system tab bar. Each tab's testID is its `id=` selector for scenarios.
  */
 export default function RootLayout() {
