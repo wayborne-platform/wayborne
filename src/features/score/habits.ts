@@ -8,6 +8,14 @@ import type { SubScores, TripMetrics } from "./scoreTrip";
 /** The habits this app can judge. Legacy "cornering" needs phone motion data and joins with it. */
 export type HabitKey = "speed" | "acceleration" | "braking" | "focus";
 
+/** Each habit's name, in the legacy report order (drivingHabits.ts HABIT_ORDER). */
+export const habitLabels = {
+  speed: "Speed control",
+  acceleration: "Smooth acceleration",
+  braking: "Gentle braking",
+  focus: "Focused driving",
+} as const satisfies Record<HabitKey, string>;
+
 /** One habit the trip was judged on. */
 export type Habit = {
   key: HabitKey;
@@ -25,7 +33,7 @@ export type HabitReport = {
 };
 
 /** "40 sec", "4 min", "1h 5m", or null when it rounds to nothing (constants/scoring.ts formatSpeedingTime). */
-function formatSpeedingTime(seconds: number) {
+export function formatSpeedingTime(seconds: number) {
   const rounded = Math.round(seconds);
   if (!Number.isFinite(rounded) || rounded <= 0) return null;
   if (rounded < 60) return `${rounded} sec`;
@@ -49,7 +57,7 @@ export function habitsFor(
   const candidates = [
     {
       key: "speed",
-      label: "Speed control",
+      label: habitLabels.speed,
       observed:
         metrics.samplesWithLimit > 0 || metrics.speedingSamples > 0 || trip.highSpeedStretches > 0,
       eventCount: metrics.speedingSamples + trip.highSpeedStretches,
@@ -67,7 +75,7 @@ export function habitsFor(
     },
     {
       key: "acceleration",
-      label: "Smooth acceleration",
+      label: habitLabels.acceleration,
       observed: metrics.accelerationSamples > 0 || metrics.harshAccelerations > 0,
       eventCount: metrics.harshAccelerations,
       goodDetail: "No harsh acceleration detected.",
@@ -75,7 +83,7 @@ export function habitsFor(
     },
     {
       key: "braking",
-      label: "Gentle braking",
+      label: habitLabels.braking,
       observed: metrics.brakingSamples > 0 || metrics.harshBrakes > 0,
       eventCount: metrics.harshBrakes,
       goodDetail: "No harsh braking detected.",
@@ -83,7 +91,7 @@ export function habitsFor(
     },
     {
       key: "focus",
-      label: "Focused driving",
+      label: habitLabels.focus,
       observed: metrics.samplesWithLimit > 0 || trip.recordCount > 0,
       eventCount: trip.appInteractions,
       goodDetail: "No app use recorded while driving.",

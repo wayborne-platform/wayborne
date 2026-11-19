@@ -2,6 +2,16 @@
 export { type Deduction, deductionsFor } from "./deductions";
 export type { CoachingTip, Habit, HabitKey } from "./habits";
 export {
+  type HabitTrend,
+  habitTrend,
+  habitTripLimit,
+  type RollingScore,
+  rollingScore,
+  rollingWindowStart,
+  type StoredTripFacts,
+  storedFactsOf,
+} from "./rolling";
+export {
   defaultSpeedingThreshold,
   type FactorKey,
   type ScoringInput,

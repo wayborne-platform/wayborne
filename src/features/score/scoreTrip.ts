@@ -397,7 +397,7 @@ function hasSafetyEvent(samples: readonly DrivingSample[], phonePickups: number)
 }
 
 /** The rounded mean of a group's sub-scores (constants/scoring.ts getSafetyScoreMvpMetrics). */
-function factorsOf(subScores: SubScores): readonly Factor[] {
+export function factorsOf(subScores: SubScores): readonly Factor[] {
   return factorConfig.map((config) => {
     const signals: readonly Score[] = config.signals.map((signal) => subScores[signal]);
     const value = toScore(signals.reduce((total, next) => total + next, 0) / signals.length);
