@@ -3,9 +3,10 @@ import type { Scenario } from "../scripts/scenario.ts";
 /**
  * The legacy app polled the dongle from the Live screen, so nothing was read while another tab
  * showed. Here the session polls on its own. The drive starts at second 30 in plateau A (45 mph)
- * at 4x, the driver spends 8.5 seconds (34 drive seconds, plus the taps around them) on Home while the drive moves into
- * plateau B (70 to 100 s: 100 km/h, 2500 rpm, throttle byte 64), and Live shows plateau B the
- * moment it is back.
+ * at 2x, the driver spends 22 seconds (44 drive seconds, plus the taps around them, about 54 in
+ * all) on Home while the drive moves into plateau B (70 to 100 s: 100 km/h, 2500 rpm, throttle
+ * byte 64), and Live shows plateau B the moment it is back. At 2x each plateau is on screen for
+ * over 13 s, so neither read depends on catching a short window.
  */
 export default {
   description:
@@ -16,7 +17,7 @@ export default {
       name: "The drive starts on Live at plateau A",
       run: async (app) => {
         await app.openLink(
-          "wayborne-redo-dev://dev/scenario?drive=synthetic-commute&speed=4&start=30",
+          "wayborne-redo-dev://dev/scenario?drive=synthetic-commute&speed=2&start=30",
         );
         await app.waitForText("live-readout-speed", "Speed 45 miles per hour", 15_000);
       },
@@ -26,7 +27,7 @@ export default {
       run: async (app) => {
         await app.press("home-tab");
         await app.waitFor("home-score-dial");
-        await app.idle(8_500);
+        await app.idle(22_000);
         await app.expectVisible("home-score-dial");
       },
     },

@@ -1,16 +1,19 @@
 import type { Scenario } from "../scripts/scenario.ts";
 
+/** Replay speed. */
+const speed = 5;
 /**
- * Replay speed. The link reaches the app a second or two after `clockFrom`, which is that many
- * times `speed` drive seconds lost before the first reading; at 10x the trip still rounds to 4
- * minutes.
+ * The drive second at `clockFrom`. The host sets `clockFrom`, but the phone's clock places the
+ * drive, and the emulator's clock drifts up to about a second either side of the host's. Starting
+ * 8 s in keeps the drive past second 0 when the link lands (before it the fixture has no sample, the
+ * virtual car answers NO DATA and the session gives up) and the first reading under 30 s in.
  */
-const speed = 10;
+const start = 8;
 /** The clock origin both links share, set when the drive starts. */
 let clockFrom = 0;
 /** The dev link, pinned to one timeline by `clockFrom`, so the second finds the car where it has got to. */
 const link = (fault: string) =>
-  `wayborne-redo-dev://dev/scenario?drive=synthetic-commute&speed=${speed}&start=0&clockFrom=${clockFrom}${fault}`;
+  `wayborne-redo-dev://dev/scenario?drive=synthetic-commute&speed=${speed}&start=${start}&clockFrom=${clockFrom}${fault}`;
 
 /**
  * The link drops at drive second 60. The adapter comes back seconds later, inside the 3 minute
@@ -21,7 +24,7 @@ const link = (fault: string) =>
  */
 export default {
   description:
-    "The synthetic commute at 10x loses its adapter at drive second 60. The adapter comes back within the grace period and the drive finishes. Trips shows one 4 minute trip.",
+    "The synthetic commute at 5x loses its adapter at drive second 60. The adapter comes back within the grace period and the drive finishes. Trips shows one 4 minute trip.",
   startsAt: "home-screen",
   steps: [
     {
