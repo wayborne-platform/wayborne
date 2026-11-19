@@ -30,6 +30,11 @@ export type Driver = {
   waitFor(id: string, timeoutMs?: number): Promise<void>;
   /** Taps the element with this testID. */
   press(id: string): Promise<void>;
+  /**
+   * Taps the screen 80 px above the element with this testID, at its horizontal centre, such as
+   * the dimmed area over a centred card.
+   */
+  pressAbove(id: string): Promise<void>;
   /** Fails the step unless the element with this testID is visible right now. */
   expectVisible(id: string): Promise<void>;
   /** Fails the step unless no element with this testID is on screen, such as a second trip row. */
@@ -273,6 +278,13 @@ function makeDriver(
     },
     async press(id) {
       await device(["press", selector(id)]);
+    },
+    async pressAbove(id) {
+      const rect = at(await device(["get", "attrs", selector(id)]), "node", "rect");
+      const [x, y, width] = ["x", "y", "width"].map((key) => at(rect, key));
+      if (typeof x !== "number" || typeof y !== "number" || typeof width !== "number")
+        throw new CouldNotRun(`agent-device gave no position for ${id}.`);
+      await device(["press", String(Math.round(x + width / 2)), String(Math.max(0, y - 80))]);
     },
     async expectVisible(id) {
       await device(["is", "visible", selector(id)]);

@@ -72,6 +72,8 @@
   --color-band-fair-tint: #f5a62324;
   --color-band-weak-tint: #f2711c24;
   --color-band-poor-tint: #e5484d24;
+  /* The dim behind the Settings menu, the same in both themes (legacy SettingsMenu.tsx). */
+  --color-scrim: rgba(0, 0, 0, 0.7);
 
   --shadow-*: initial;
   --inset-shadow-*: initial;
@@ -138,8 +140,12 @@
   /* The band word in Home's dial pill. */
   --tracking-label: 0.2px;
   --text-tab: 10px;
+  /* The Settings menu's "Done". */
+  --text-action: 18px;
+  --text-action--font-weight: 600;
 
   /* Icon glyph sizes. Icons are font glyphs, so these are `text-*` sizes too. */
+  --text-icon-2xs: 15px;
   --text-icon-xs: 18px;
   --text-icon-sm: 20px;
   --text-icon-md: 22px;
@@ -151,8 +157,12 @@
   /* Radii. Circles use `rounded-full`. */
   --radius-track: 3px;
   --radius-bar: 6px;
+  /* A segmented control's chip, inside its `rounded-tile` track. */
+  --radius-chip: 8px;
   --radius-tile: 10px;
   --radius-button: 14px;
+  /* The Settings menu card, which keeps its pre-redesign corners. */
+  --radius-dialog: 16px;
   --radius-panel: 20px;
   --radius-tab-bar: 22px;
   --radius-panel-lg: 24px;
@@ -294,6 +304,14 @@
 
 @utility shadow-accent {
   box-shadow: var(--shadow-accent);
+}
+
+/*
+ * The Settings menu's drop shadow, from before the redesign (legacy SettingsMenu.tsx: black,
+ * offset 0 2, opacity 0.25, radius 3.84). The same in both themes.
+ */
+@utility shadow-dialog {
+  box-shadow: 0 2px 3.84px rgba(0, 0, 0, 0.25);
 }
 
 /* Hairline rules between rows and cells, one device pixel wide. */

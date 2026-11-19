@@ -26,8 +26,17 @@ import {
  */
 export const scoreFormulaVersion = 2;
 
-/** How far over the posted limit counts as speeding until Settings exists (constants/scoring.ts DEFAULT_SPEEDING_THRESHOLD_MPH). */
+/** How far over the posted limit counts as speeding until the driver changes it in Settings (constants/scoring.ts DEFAULT_SPEEDING_THRESHOLD_MPH). */
 export const defaultSpeedingThreshold = toMph(5);
+
+/**
+ * A speeding threshold as Settings sets it: whole mph from 0 up, with no maximum, as the legacy
+ * stepper allowed (SettingsMenu.tsx). Null for any other number. Storage parses the stored
+ * threshold through it, and the stepper checks each value it sets.
+ */
+export function toSpeedingThreshold(value: number): Mph | null {
+  return Number.isSafeInteger(value) && value >= 0 ? toMph(value) : null;
+}
 
 /** Per-sample event thresholds (utils/safetyEvents.ts DEFAULT_SAFETY_EVENT_THRESHOLDS). */
 export const eventThresholds = {

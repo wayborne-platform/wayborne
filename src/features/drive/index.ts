@@ -1,4 +1,10 @@
 export {
+  changeScoringThreshold,
+  readDeviceSetting,
+  scoringThreshold,
+  writeDeviceSetting,
+} from "./deviceSettings";
+export {
   recentTripLimit,
   retryTripList,
   startTripRecorder,
