@@ -8,10 +8,19 @@
  * Scenarios assert the two plateaus exactly, so keep them unless you change the scenarios too:
  *   A, 28 to 60 s: 72 km/h (45 mph), 2000 rpm, throttle byte 51 (20.0%)
  *   B, 70 to 100 s: 100 km/h (62 mph), 2500 rpm, throttle byte 64 (25.1%)
+ *
+ * The route integrates the same speeds along a polyline of great-circle legs that bends only at
+ * whole seconds, so the haversine distance between any two positions on one leg is exactly the
+ * distance the speeds imply, and the sum over consecutive positions is the whole drive's.
  */
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { DriveSample, DriveTimeline } from "../fixtures/drives/drive.ts";
+import type {
+  DrivePoint,
+  DriveRoute,
+  DriveSample,
+  DriveTimeline,
+} from "../fixtures/drives/drive.ts";
 
 /** One stretch of the plan: speed moves linearly from the previous stretch's end to `toKmh`. */
 type Stretch = { untilSecond: number; toKmh: number; throttleByte: number; note: string };
@@ -70,7 +79,72 @@ for (const stretch of plan) {
   fromSecond = stretch.untilSecond;
 }
 
-const drive = { intervalMs: 1_000, samples } satisfies DriveTimeline;
+/** Where the drive starts, and the bearing (degrees from north) driven from each second on. */
+const origin: DrivePoint = { latitude: 37.8044, longitude: -122.2712 };
+const legs = [
+  { fromSecond: 0, bearing: 20 },
+  { fromSecond: 60, bearing: 75 },
+  { fromSecond: 104, bearing: 40 },
+  { fromSecond: 150, bearing: 350 },
+];
+/** The earth radius the app's haversine uses (src/features/location/geo.ts). */
+const earthRadius = 6_371_000;
+
+/** The point `metres` along the great circle that leaves `from` on `bearing`. */
+function destination(from: DrivePoint, bearing: number, metres: number): DrivePoint {
+  const radians = (degrees: number) => (degrees * Math.PI) / 180;
+  const degrees = (value: number) => (value * 180) / Math.PI;
+  const angle = metres / earthRadius;
+  const latitude = radians(from.latitude);
+  const heading = radians(bearing);
+  const toLatitude = Math.asin(
+    Math.sin(latitude) * Math.cos(angle) + Math.cos(latitude) * Math.sin(angle) * Math.cos(heading),
+  );
+  const toLongitude =
+    radians(from.longitude) +
+    Math.atan2(
+      Math.sin(heading) * Math.sin(angle) * Math.cos(latitude),
+      Math.cos(angle) - Math.sin(latitude) * Math.sin(toLatitude),
+    );
+  return { latitude: degrees(toLatitude), longitude: degrees(toLongitude) };
+}
+
+/** Seven decimals, about 1 cm. */
+const rounded = ({ latitude, longitude }: DrivePoint): DrivePoint => ({
+  latitude: Math.round(latitude * 1e7) / 1e7,
+  longitude: Math.round(longitude * 1e7) / 1e7,
+});
+
+const positions: DrivePoint[] = [];
+let legStart = origin;
+let legStartMetres = 0;
+let bearing = 0;
+let travelled = 0;
+for (const [second, sample] of samples.entries()) {
+  const turn = legs.find(({ fromSecond }) => fromSecond === second);
+  if (turn) {
+    legStart = destination(legStart, bearing, travelled - legStartMetres);
+    legStartMetres = travelled;
+    bearing = turn.bearing;
+  }
+  positions.push(rounded(destination(legStart, bearing, travelled - legStartMetres)));
+  travelled += (sample.speedKmh * 1000) / 3600;
+}
+
+const first = positions[0];
+const last = positions.at(-1);
+if (!first || !last) throw new Error("The drive has no samples.");
+const route = {
+  positions,
+  places: [
+    { name: "Maple Street", ...first },
+    { name: "Harbor Road", ...last },
+  ],
+} satisfies DriveRoute;
+
+const drive = { intervalMs: 1_000, samples, route } satisfies DriveTimeline;
 const file = path.resolve(import.meta.dirname, "../fixtures/drives/synthetic-commute.json");
 await writeFile(file, `${JSON.stringify(drive, null, 2)}\n`);
-console.log(`wrote ${samples.length} samples to ${path.relative(process.cwd(), file)}`);
+console.log(
+  `wrote ${samples.length} samples and ${positions.length} positions (${Math.round(travelled)} m) to ${path.relative(process.cwd(), file)}`,
+);
