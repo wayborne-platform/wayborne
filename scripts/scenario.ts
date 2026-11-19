@@ -385,8 +385,32 @@ async function installDevClient(serial: string) {
   );
 }
 
-/** What answers on the port, with a short timeout: under WSL mirrored networking a closed loopback port hangs instead of refusing. */
+/**
+ * Whether anything listens on the TCP port, read from the kernel's socket tables. Without them
+ * (not Linux) it answers true and the HTTP probe decides, with its timeout.
+ */
+async function isListening(port: number) {
+  const tables = await Promise.all(
+    ["/proc/net/tcp", "/proc/net/tcp6"].map((file) => readFile(file, "utf8").catch(() => null)),
+  );
+  if (tables.every((table) => table === null)) return true;
+  const local = `:${port.toString(16).toUpperCase().padStart(4, "0")}`;
+  // Each row is "sl local_address rem_address st ...", and state 0A is LISTEN.
+  return tables.some((table) =>
+    (table ?? "")
+      .split("\n")
+      .map((row) => row.trim().split(/\s+/))
+      .some(([, address, , state]) => address?.endsWith(local) && state === "0A"),
+  );
+}
+
+/**
+ * What answers on the port. A port nothing listens on is "nothing" at once: under WSL mirrored
+ * networking a connection to a closed loopback port hangs instead of refusing, so the HTTP probe
+ * only runs on a listening port, still with a short timeout.
+ */
 async function probeMetro(port: number): Promise<"metro" | "nothing" | { other: string }> {
+  if (!(await isListening(port))) return "nothing";
   try {
     const response = await fetch(`http://127.0.0.1:${port}/status`, {
       signal: AbortSignal.timeout(2_000),
@@ -415,7 +439,7 @@ async function startMetro(port: number) {
   const deadline = Date.now() + 120_000;
   while (Date.now() < deadline && !exited) {
     if ((await probeMetro(port)) === "metro") return child;
-    await sleep(500);
+    await sleep(250);
   }
   const tail = (await readFile(logFile, "utf8")).trim().split("\n").slice(-15).join("\n");
   stopMetro(child);
