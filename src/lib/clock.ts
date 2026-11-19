@@ -31,16 +31,16 @@ function toClockTime(ms: number) {
 
 /**
  * A clock for a sped-up replay. It starts where a clock `speed` times faster than the wall clock,
- * reading `from` at wall time `from`, would be now, so clocks made later with the same `from` and
- * `speed` start at or past it, even in another process. From there it is a simulation clock: its
- * timers fire one at a time in due order, and its time moves only to the due time of the timer
- * that fires. Each waits `1 / speed` of its remaining time in real time. Android delivers JS
- * timers on frame boundaries, so short real waits run late; that slows the replay in real time
- * but never stretches or reorders its time. Speed 1 is the wall clock itself.
+ * reading `reading` (default `from`) at wall time `from`, would be now, so clocks made later with
+ * the same arguments start at or past it, even in another process. From there it is a simulation
+ * clock: its timers fire one at a time in due order, and its time moves only to the due time of
+ * the timer that fires. Each waits `1 / speed` of its remaining time in real time. Android
+ * delivers JS timers on frame boundaries, so short real waits run late; that slows the replay in
+ * real time but never stretches or reorders its time. Speed 1 reading `from` is the wall clock.
  */
-export function acceleratedClock(speed: number, from: number): Clock {
-  if (speed === 1) return systemClock;
-  let current = from + (Date.now() - from) * speed;
+export function acceleratedClock(speed: number, from: number, reading = from): Clock {
+  if (speed === 1 && reading === from) return systemClock;
+  let current = reading + (Date.now() - from) * speed;
   /** Pending timers, earliest due first, ties in the order they were set. */
   const pending: { due: number; action: () => void }[] = [];
   let cancelWait: Cancel = () => {};
