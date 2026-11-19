@@ -64,10 +64,10 @@ export default {
       name: "The card still lists the six codes",
       run: async (app) => {
         await app.waitForText("live-codes-again", "Scan again", 20_000);
-        await app.expectText("live-codes-row-0", "P0171, System Too Lean (Bank 1). Show details");
+        await app.expectText("live-codes-row-0", "P0301, Cylinder 1 misfire. Show details");
         await app.expectText(
           "live-codes-row-5",
-          "P0455, EVAP System Leak Detected (Large). Show details",
+          "P0455, Evaporative emission large leak. Show details",
         );
       },
     },

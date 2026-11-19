@@ -2,11 +2,11 @@ import type { Scenario } from "../scripts/scenario.ts";
 
 /**
  * The virtual car with `codes=one` has the lamp on (0101 byte A 0x81) and one stored code, P0301,
- * which the vendored SAE J2012 data set words "Cylinder 1 Misfire Detected".
+ * which the legacy app's numbered-family note calls "Cylinder 1 misfire", severity high.
  */
 export default {
   description:
-    "With the check engine light on for one stored misfire, Live shows the red 'Check engine light is on' card listing P0301 'Cylinder 1 Misfire Detected', Home's button carries the dot and reads 'Check engine codes, 1 found', and the sheet lists the code as Confirmed under 'Light on · 1 code'. 'Details and parts' on Live opens the same sheet.",
+    "With the check engine light on for one stored misfire, Live shows the red 'Check engine light is on' card listing P0301 'Cylinder 1 misfire', Home's button carries the dot and reads 'Check engine codes, 1 found', and the sheet lists it as 'Fix soon · Confirmed' with 'Likely fix: Spark plug (cylinder 1)' under 'Light on · 1 code', opening to its meaning and three likely parts. 'Details and parts' on Live opens the same sheet.",
   startsAt: "home-screen",
   steps: [
     {
@@ -17,10 +17,7 @@ export default {
         );
         await app.waitForText("live-connection", /^Connected\./, 15_000);
         await app.waitForText("live-codes-title", "Check engine light is on");
-        await app.expectText(
-          "live-codes-row-0",
-          "P0301, Cylinder 1 Misfire Detected. Show details",
-        );
+        await app.expectText("live-codes-row-0", "P0301, Cylinder 1 misfire. Show details");
         await app.expectAbsent("live-codes-row-0-note");
         await app.expectAbsent("live-codes-row-1");
         await app.expectText("live-codes-again", "Scan again");
@@ -31,7 +28,7 @@ export default {
       run: async (app) => {
         await app.press("live-codes-details");
         await app.waitForText("codes-subtitle", "Light on · 1 code");
-        await app.waitForText("codes-row-0", "P0301, Cylinder 1 Misfire Detected");
+        await app.waitForText("codes-row-0", "P0301, Cylinder 1 misfire");
         await app.press("codes-close");
         await app.waitFor("live-screen");
       },
@@ -49,10 +46,25 @@ export default {
       run: async (app) => {
         await app.press("home-codes");
         await app.waitForText("codes-subtitle", "Light on · 1 code");
-        await app.waitForText("codes-row-0", "P0301, Cylinder 1 Misfire Detected");
-        await app.expectText("codes-row-0-kinds", "Confirmed");
+        await app.waitForText("codes-row-0", "P0301, Cylinder 1 misfire");
+        await app.expectText("codes-row-0-meta", "Fix soon · Confirmed");
+        await app.expectText("codes-row-0-fix", "Likely fix: Spark plug (cylinder 1)");
         await app.expectAbsent("codes-row-1");
         await app.waitForText("codes-checked", /^Checked \d{1,2}:\d{2}.?[AP]M$/u);
+      },
+    },
+    {
+      name: "The code opens to its meaning and likely parts",
+      run: async (app) => {
+        await app.press("codes-row-0");
+        await app.waitForText(
+          "codes-row-0-meaning",
+          "Cylinder 1 isn't firing properly, so the engine may shake or lose power. A flashing check-engine light means the misfire is bad enough to damage the catalytic converter.",
+        );
+        await app.expectText("codes-row-0-part-1", "Spark plug (cylinder 1)");
+        await app.expectText("codes-row-0-part-2", "Ignition coil (cylinder 1)");
+        await app.expectText("codes-row-0-part-3", "Fuel injector (cylinder 1)");
+        await app.expectAbsent("codes-row-0-fix");
       },
     },
   ],
