@@ -30,10 +30,11 @@ export default {
       name: "The finished trip shows score 97 and one safety event",
       run: async (app) => {
         await app.waitForText("trips-row-0-title", "Maple Street → Harbor Road", 90_000);
+        // agent-device reads a row's label up to about 0.5 s behind its title when the trip closes.
+        await app.waitForText("trips-row-0", "Open Maple Street → Harbor Road trip details", 5_000);
         await app.expectText("trips-row-0-score", "97");
         await app.expectText("trips-row-0-events", "1 safety event");
         await app.expectText("trips-row-0-facts", /^Nov 11(, 2026)? · 4 min · 2\.7 mi$/);
-        await app.expectText("trips-row-0", "Open Maple Street → Harbor Road trip details");
         await app.expectText("trips-subtitle", "1 completed trip");
         await app.expectAbsent("trips-row-1");
       },

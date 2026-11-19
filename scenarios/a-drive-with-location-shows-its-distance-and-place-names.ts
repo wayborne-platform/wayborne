@@ -24,9 +24,10 @@ export default {
         await app.waitForText("live-connection", /^Connected\./, 15_000);
         await app.press("trips-tab");
         await app.waitForText("trips-row-0-title", "Maple Street → Harbor Road", 90_000);
+        // agent-device reads a row's label up to about 0.5 s behind its title when the trip closes.
+        await app.waitForText("trips-row-0", "Open Maple Street → Harbor Road trip details", 5_000);
         await app.expectText("trips-row-0-facts", /^Nov 11(, 2026)? · 4 min · 2\.7 mi$/);
         await app.expectText("trips-row-0-score", "97");
-        await app.expectText("trips-row-0", "Open Maple Street → Harbor Road trip details");
       },
     },
     {

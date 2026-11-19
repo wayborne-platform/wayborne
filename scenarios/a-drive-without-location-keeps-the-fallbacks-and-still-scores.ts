@@ -19,13 +19,14 @@ export default {
         await app.waitForText("live-connection", /^Connected\./, 15_000);
         await app.press("trips-tab");
         await app.waitForText("trips-row-0-title", "Unknown route", 90_000);
+        // agent-device reads a row's label up to about 0.5 s behind its title when the trip closes.
+        await app.waitForText("trips-row-0", "Open Unknown route trip details", 5_000);
         await app.expectText(
           "trips-row-0-facts",
           /^Nov 11(, 2026)? · 4 min · Distance unavailable$/,
         );
         await app.expectText("trips-row-0-score", "97");
         await app.expectText("trips-row-0-events", "1 safety event");
-        await app.expectText("trips-row-0", "Open Unknown route trip details");
       },
     },
     {
