@@ -1,18 +1,22 @@
 // oxlint's type-aware pass ignores tsconfig `types`, so Node's types are referenced here.
 /// <reference types="node" />
 /**
- * Runs one scenario from scenarios/ against the real app on the Android emulator.
+ * Runs scenarios from scenarios/ against the real app on the Android emulator, one after another.
  *
- *   pnpm scenario <name> --agent-device <command>   or   AGENT_DEVICE=<command> pnpm scenario <name>
+ *   pnpm scenario <name>... --agent-device <command>   or   AGENT_DEVICE=<command> pnpm scenario <name>...
+ *   pnpm scenario --all --agent-device <command>
  *
  * <command> is the agent-device command T3 Code's device_open returns. Every launch, tap, wait,
- * screenshot and recording goes through it. Writes artifacts/scenarios/<runId>/ (index.html,
- * report.json, metro.log, install.log, video, screenshots), prints one JSON line on stdout,
- * and exits 0 passed, 1 failed, 2 could not run. Progress goes to stderr.
+ * screenshot and recording goes through it. The install check, Metro and the bundle warm-up are
+ * done once for all of them. Each scenario writes artifacts/scenarios/<runId>/ (index.html,
+ * report.json, metro.log, install.log, video, screenshots) and prints one JSON line on stdout.
+ * Exits with the worst outcome: 0 all passed, 1 one failed, 2 one could not run. Progress goes
+ * to stderr.
  */
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, openSync, readdirSync } from "node:fs";
-import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
@@ -122,9 +126,6 @@ const expectationReasons = new Set([
 ]);
 
 const repo = path.resolve(import.meta.dirname, "..");
-const startedAt = new Date();
-const runId = startedAt.toISOString().replaceAll(/[:.]/g, "-");
-const runDir = path.join(repo, "artifacts/scenarios", runId);
 const progress = (text: string) => process.stderr.write(`[scenario] ${text}\n`);
 
 /** Narrows parsed JSON to an object whose keys can be read. */
@@ -308,14 +309,23 @@ function makeDriver(
   };
 }
 
+const scenarioFolder = path.join(repo, "scenarios");
+
+/** Every scenario's name, in file order. */
+function scenarioNames() {
+  return readdirSync(scenarioFolder)
+    .filter((entry) => entry.endsWith(".ts"))
+    .map((entry) => entry.replace(/\.ts$/, ""))
+    .toSorted();
+}
+
 /** Reads the scenario file and checks its default export has the Scenario shape. */
 async function loadScenario(name: string): Promise<Scenario> {
-  const folder = path.join(repo, "scenarios");
-  const file = path.join(folder, `${name}.ts`);
-  if (!/^[a-z0-9-]+$/.test(name) || !existsSync(file)) {
-    const known = readdirSync(folder).map((entry) => entry.replace(/\.ts$/, ""));
-    throw new CouldNotRun(`No scenario named "${name}". Pick one of: ${known.join(", ")}.`);
-  }
+  const file = path.join(scenarioFolder, `${name}.ts`);
+  if (!/^[a-z0-9-]+$/.test(name) || !existsSync(file))
+    throw new CouldNotRun(
+      `No scenario named "${name}". Pick one of: ${scenarioNames().join(", ")}.`,
+    );
   const loaded: unknown = await import(pathToFileURL(file).href);
   const scenario = at(loaded, "default");
   if (isScenario(scenario)) return scenario;
@@ -354,7 +364,7 @@ async function boundDevice(device: AgentDevice) {
   );
 }
 
-/** Runs `mobile:install` for the device and returns the app id and launch link. Copies its log into the run folder. */
+/** Runs `mobile:install` for the device and returns the app id, the launch link and its log file. */
 async function installDevClient(serial: string) {
   const result = await exec(
     process.execPath,
@@ -372,13 +382,11 @@ async function installDevClient(serial: string) {
     value = JSON.parse(line);
   } catch {}
   const log = at(value, "log");
-  if (typeof log === "string")
-    await copyFile(log, path.join(runDir, "install.log")).catch(() => {});
   const appId = at(value, "package");
   const launchUrl = at(value, "launchUrl");
   const did = at(value, "did");
   if (at(value, "state") === "ready" && typeof appId === "string" && typeof launchUrl === "string")
-    return { appId, launchUrl, did: String(did) };
+    return { appId, launchUrl, did: String(did), log: typeof log === "string" ? log : null };
   const reason = at(value, "reason");
   throw new CouldNotRun(
     `Installing the dev client failed: ${typeof reason === "string" ? reason : (result.stderr || line).slice(-800)}. See install.log, fix that, then rerun.`,
@@ -424,9 +432,8 @@ async function probeMetro(port: number): Promise<"metro" | "nothing" | { other: 
   }
 }
 
-/** Starts `pnpm dev:client` in its own process group with output in metro.log, and waits until it answers. */
-async function startMetro(port: number) {
-  const logFile = path.join(runDir, "metro.log");
+/** Starts `pnpm dev:client` in its own process group with output in `logFile`, and waits until it answers. */
+async function startMetro(port: number, logFile: string) {
   const out = openSync(logFile, "w");
   const child = spawn("pnpm", ["run", "dev:client"], {
     cwd: repo,
@@ -515,21 +522,24 @@ function slug(text: string) {
     .slice(0, 60);
 }
 
-/** Saves what the device shows now: a screenshot and the text accessibility tree. Each is null when it cannot be captured. */
-async function captureEvidence(command: string, device: AgentDevice, base: string) {
-  const screenshot = await device(["screenshot", path.join(runDir, `${base}.png`)]).then(
+/**
+ * Saves what the device shows now into the run folder `dir`: a screenshot and the text
+ * accessibility tree. Each is null when it cannot be captured.
+ */
+async function captureEvidence(command: string, device: AgentDevice, dir: string, base: string) {
+  const screenshot = await device(["screenshot", path.join(dir, `${base}.png`)]).then(
     () => `${base}.png`,
     () => null,
   );
   const tree = await exec(command, ["snapshot", "--force-full"], 60_000);
   const snapshot = tree.code === 0 ? `${base}.snapshot.txt` : null;
-  if (snapshot) await writeFile(path.join(runDir, snapshot), tree.stdout);
+  if (snapshot) await writeFile(path.join(dir, snapshot), tree.stdout);
   return { screenshot, snapshot };
 }
 
 /**
  * Clears the app's data, so every run starts as a fresh install would, then opens the app through
- * the launch link, starts the recording, and waits for the first screen.
+ * the launch link, starts the recording into `video`, and waits for the first screen.
  * When the first screen never comes, the screen decides: nothing from the app, or a dev-client load
  * error, means the bundle never ran (could not run); anything else is the app's own behaviour (failed).
  */
@@ -538,11 +548,12 @@ async function openApp(
   driver: Driver,
   app: { appId: string; launchUrl: string },
   startsAt: string,
+  video: string,
   onRecording: () => void,
 ) {
   await device(["settings", "clear-app-state", app.appId]);
   await device(["open", app.appId, app.launchUrl, "--relaunch"], 180_000);
-  await device(["record", "start", path.join(runDir, "video.mp4")]);
+  await device(["record", "start", video]);
   onRecording();
   try {
     await driver.waitFor(startsAt, 60_000);
@@ -573,85 +584,52 @@ async function openApp(
   }
 }
 
-/** Parses the CLI, prepares device, app and Metro, runs every step, and returns the report. Never throws. */
-async function main(): Promise<Report> {
-  const { values, positionals } = parseArgs({
-    allowPositionals: true,
-    options: { "agent-device": { type: "string" } },
-  });
-  const [name = "", ...extra] = positionals;
+/** What every scenario of one invocation shares: the device, the installed app, and the logs of their setup. */
+type Shared = {
+  command: string;
+  device: AgentDevice;
+  deviceName: string;
+  app: { appId: string; launchUrl: string };
+  installLog: string | null;
+  metroLog: string;
+};
+
+/**
+ * Runs one scenario on the shared setup, or reports it could not run when `shared` is the reason
+ * setup failed. Writes its run folder and returns its report. Never throws.
+ */
+async function runScenario(name: string, shared: Shared | { failed: string }): Promise<Report> {
+  const startedAt = new Date();
+  const runId = startedAt.toISOString().replaceAll(/[:.]/g, "-");
+  const runDir = path.join(repo, "artifacts/scenarios", runId);
   await mkdir(runDir, { recursive: true });
   const facts: Facts = {
     scenario: name,
     description: null,
     runId,
     ...(await gitState()),
-    device: null,
+    device: "failed" in shared ? null : shared.deviceName,
     startedAt: startedAt.toISOString(),
     steps: [],
     videos: [],
     logs: [],
   };
-  let metro: ChildProcess | null = null;
-  let port = 0;
-  let device: AgentDevice | null = null;
   let recording = false;
   let appearanceChanged = false;
-  const onSignal = () => {
-    if (metro) stopMetro(metro);
-    process.exit(exitCodes["could-not-run"]);
-  };
-  process.once("SIGINT", onSignal).once("SIGTERM", onSignal);
-
   let outcome: Outcome;
   try {
-    if (name === "" || extra.length > 0)
-      throw new CouldNotRun("Usage: pnpm scenario <name> --agent-device <command>.");
-    const command = values["agent-device"] ?? process.env.AGENT_DEVICE;
-    if (!command)
-      throw new CouldNotRun(
-        "No agent-device command. Call device_open in T3 Code, then pass the command it returns with --agent-device <command> or AGENT_DEVICE=<command>.",
-      );
+    if ("failed" in shared) throw new CouldNotRun(shared.failed);
     const scenario = await loadScenario(name);
     facts.description = scenario.description;
-    const bound = agentDevice(command);
-    device = bound;
-    const target = await boundDevice(bound);
-    facts.device = target.name;
-
-    progress(`installing the dev client on ${target.serial}`);
-    const app = await installDevClient(target.serial);
-    facts.logs.push("install.log");
-    progress(`dev client: ${app.did}`);
-
-    port = Number(new URL(new URL(app.launchUrl).searchParams.get("url") ?? "").port);
-    const found = await probeMetro(port);
-    if (typeof found === "object")
-      throw new CouldNotRun(
-        `Port ${port} is held by something that is not Metro (${found.other}). Stop it, then rerun.`,
-      );
-    if (found === "metro") {
-      progress(`reusing the Metro already on port ${port}`);
-      await writeFile(
-        path.join(runDir, "metro.log"),
-        `This run reused a Metro that was already on port ${port}, so its output is not here.\n`,
-      );
-    } else {
-      progress(`starting Metro on port ${port}`);
-      metro = await startMetro(port);
-    }
-    facts.logs.unshift("metro.log");
-    progress("warming the bundle");
-    await warmBundle(port);
-
-    const driver = makeDriver(bound, app, () => {
+    const { command, device, app } = shared;
+    const driver = makeDriver(device, app, () => {
       appearanceChanged = true;
     });
     const steps = [
       {
         name: `Clear app data, open the app and wait for ${scenario.startsAt}`,
         run: () =>
-          openApp(bound, driver, app, scenario.startsAt, () => {
+          openApp(device, driver, app, scenario.startsAt, path.join(runDir, "video.mp4"), () => {
             recording = true;
           }),
       },
@@ -661,10 +639,10 @@ async function main(): Promise<Report> {
     for (const [index, step] of steps.entries()) {
       const base = `${String(index + 1).padStart(2, "0")}-${slug(step.name)}`;
       const stepStart = Date.now();
-      progress(`step ${index + 1}/${steps.length}: ${step.name}`);
+      progress(`${name} step ${index + 1}/${steps.length}: ${step.name}`);
       try {
         await step.run(driver);
-        await bound(["screenshot", path.join(runDir, `${base}.png`)]);
+        await device(["screenshot", path.join(runDir, `${base}.png`)]);
         facts.steps.push({
           name: step.name,
           durationMs: Date.now() - stepStart,
@@ -675,7 +653,7 @@ async function main(): Promise<Report> {
           name: step.name,
           durationMs: Date.now() - stepStart,
           error: messageOf(error),
-          ...(await captureEvidence(command, bound, base)),
+          ...(await captureEvidence(command, device, runDir, base)),
         };
         const skipped = steps.slice(index + 1).map((later) => later.name);
         outcome =
@@ -689,45 +667,139 @@ async function main(): Promise<Report> {
     // Anything that stops the run before or between steps is not the app's behaviour.
     outcome = { outcome: "could-not-run", reason: messageOf(error), failure: null, skipped: [] };
   } finally {
-    if (device && recording) {
-      const stopped = await device(["record", "stop"], 180_000).catch(() => null);
-      const artifacts = at(stopped, "artifacts");
-      for (const artifact of Array.isArray(artifacts) ? artifacts : []) {
-        const file = at(artifact, "localPath");
-        if (at(artifact, "artifactType") === "screen-recording" && typeof file === "string")
-          facts.videos.push(path.relative(runDir, file));
+    if (!("failed" in shared)) {
+      const { device } = shared;
+      if (recording) {
+        const stopped = await device(["record", "stop"], 180_000).catch(() => null);
+        const artifacts = at(stopped, "artifacts");
+        for (const artifact of Array.isArray(artifacts) ? artifacts : []) {
+          const file = at(artifact, "localPath");
+          if (at(artifact, "artifactType") === "screen-recording" && typeof file === "string")
+            facts.videos.push(path.relative(runDir, file));
+        }
       }
+      if (appearanceChanged) {
+        progress(`setting the device back to ${defaultAppearance} appearance`);
+        await device(["settings", "appearance", defaultAppearance]).catch(() => null);
+      }
+      // Each run folder holds the setup logs as they stood when it ended.
+      for (const [log, file] of [
+        [shared.metroLog, "metro.log"],
+        [shared.installLog, "install.log"],
+      ] as const)
+        if (
+          log !== null &&
+          (await copyFile(log, path.join(runDir, file)).then(
+            () => true,
+            () => false,
+          ))
+        )
+          facts.logs.push(file);
     }
-    if (device && appearanceChanged) {
-      progress(`setting the device back to ${defaultAppearance} appearance`);
-      await device(["settings", "appearance", defaultAppearance]).catch(() => null);
+  }
+  const report: Report = { ...facts, ...outcome, durationMs: Date.now() - startedAt.getTime() };
+  await writeFile(path.join(runDir, "report.json"), `${JSON.stringify(report, null, 2)}\n`);
+  await writeFile(
+    path.join(runDir, "index.html"),
+    await renderPage(report, (file) => readFile(path.join(runDir, file), "utf8")),
+  );
+  return report;
+}
+
+/**
+ * Parses the CLI, prepares device, app and Metro once, runs each scenario in turn, prints one
+ * JSON line per scenario, and returns the exit code of the worst outcome. Never throws.
+ */
+async function main() {
+  const { values, positionals } = parseArgs({
+    allowPositionals: true,
+    options: { "agent-device": { type: "string" }, all: { type: "boolean" } },
+  });
+  const names = values.all ? scenarioNames() : positionals;
+  let metro: ChildProcess | null = null;
+  let port = 0;
+  const onSignal = () => {
+    if (metro) stopMetro(metro);
+    process.exit(exitCodes["could-not-run"]);
+  };
+  process.once("SIGINT", onSignal).once("SIGTERM", onSignal);
+
+  let shared: Shared | { failed: string };
+  try {
+    if (names.length === 0 || (values.all && positionals.length > 0))
+      throw new CouldNotRun(
+        "Usage: pnpm scenario <name>... --agent-device <command>, or pnpm scenario --all --agent-device <command>.",
+      );
+    const command = values["agent-device"] ?? process.env.AGENT_DEVICE;
+    if (!command)
+      throw new CouldNotRun(
+        "No agent-device command. Call device_open in T3 Code, then pass the command it returns with --agent-device <command> or AGENT_DEVICE=<command>.",
+      );
+    const device = agentDevice(command);
+    const target = await boundDevice(device);
+
+    progress(`installing the dev client on ${target.serial}`);
+    const app = await installDevClient(target.serial);
+    progress(`dev client: ${app.did}`);
+
+    const metroLog = path.join(await mkdtemp(path.join(tmpdir(), "scenario-metro-")), "metro.log");
+    port = Number(new URL(new URL(app.launchUrl).searchParams.get("url") ?? "").port);
+    const found = await probeMetro(port);
+    if (typeof found === "object")
+      throw new CouldNotRun(
+        `Port ${port} is held by something that is not Metro (${found.other}). Stop it, then rerun.`,
+      );
+    if (found === "metro") {
+      progress(`reusing the Metro already on port ${port}`);
+      await writeFile(
+        metroLog,
+        `This run reused a Metro that was already on port ${port}, so its output is not here.\n`,
+      );
+    } else {
+      progress(`starting Metro on port ${port}`);
+      metro = await startMetro(port, metroLog);
     }
+    progress("warming the bundle");
+    await warmBundle(port);
+    shared = {
+      command,
+      device,
+      deviceName: target.name,
+      app: { appId: app.appId, launchUrl: app.launchUrl },
+      installLog: app.log,
+      metroLog,
+    };
+  } catch (error) {
+    shared = { failed: messageOf(error) };
+  }
+
+  let exitCode: number = exitCodes.passed;
+  try {
+    for (const name of names.length > 0 ? names : [""]) {
+      const report = await runScenario(name, shared);
+      exitCode = Math.max(exitCode, exitCodes[report.outcome]);
+      console.log(
+        JSON.stringify({
+          outcome: report.outcome,
+          scenario: report.scenario,
+          ...(report.outcome === "passed"
+            ? {}
+            : report.outcome === "failed"
+              ? { step: report.failure.name, error: report.failure.error }
+              : { reason: report.reason }),
+          page: path.join(repo, "artifacts/scenarios", report.runId, "index.html"),
+          durationMs: report.durationMs,
+        }),
+      );
+    }
+  } finally {
     if (metro) {
       progress("stopping the Metro this run started");
       stopMetro(metro);
       await awaitMetroGone(metro, port);
     }
   }
-  return { ...facts, ...outcome, durationMs: Date.now() - startedAt.getTime() };
+  return exitCode;
 }
 
-const report = await main();
-await writeFile(path.join(runDir, "report.json"), `${JSON.stringify(report, null, 2)}\n`);
-await writeFile(
-  path.join(runDir, "index.html"),
-  await renderPage(report, (file) => readFile(path.join(runDir, file), "utf8")),
-);
-console.log(
-  JSON.stringify({
-    outcome: report.outcome,
-    scenario: report.scenario,
-    ...(report.outcome === "passed"
-      ? {}
-      : report.outcome === "failed"
-        ? { step: report.failure.name, error: report.failure.error }
-        : { reason: report.reason }),
-    page: path.join(runDir, "index.html"),
-    durationMs: report.durationMs,
-  }),
-);
-process.exitCode = exitCodes[report.outcome];
+process.exitCode = await main();
