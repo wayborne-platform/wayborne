@@ -15,10 +15,10 @@ export default {
         await app.openLink("wayborne-redo-dev://dev/scenario?drive=synthetic-commute&speed=40");
         await app.waitForText("live-connection", /^Connected\./, 15_000);
         await app.press("trips-tab");
-        await app.waitForText("trips-row-0-title", "Unknown route", 90_000);
+        await app.waitForText("trips-row-0-title", "Maple Street → Harbor Road", 90_000);
         await app.expectText(
           "trips-row-0-facts",
-          /^Today, \d{1,2}:\d{2}\s[AP]M · 4 min · Distance unavailable$/,
+          /^Today, \d{1,2}:\d{2}\s[AP]M · 4 min · 2\.7 mi$/,
         );
         shownBeforeRestart.facts = await app.readText("trips-row-0-facts");
         shownBeforeRestart.score = await app.readText("trips-row-0-score");
@@ -36,7 +36,7 @@ export default {
       run: async (app) => {
         await app.press("trips-tab");
         await app.waitForText("trips-row-0-facts", shownBeforeRestart.facts, 15_000);
-        await app.expectText("trips-row-0-title", "Unknown route");
+        await app.expectText("trips-row-0-title", "Maple Street → Harbor Road");
         await app.expectText("trips-row-0-score", shownBeforeRestart.score);
         await app.expectText("trips-row-0-events", shownBeforeRestart.events);
         await app.expectText("trips-subtitle", "1 completed trip");

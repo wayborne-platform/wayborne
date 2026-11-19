@@ -10,7 +10,7 @@ import type { Scenario } from "../scripts/scenario.ts";
  */
 export default {
   description:
-    "After one replayed drive on Wednesday at 10:00, Home shows 'Safety score 97, Excellent', 'No weak spots in your last trip.', tiles Speed 93, Smooth driving 100, Braking 100, Awareness 100, the trip under Recent trips as 'Unknown route, Nov 11 · 3 min', and habits over 1 trip: building a baseline, 1 of 4 good, and each habit's bar.",
+    "After one replayed drive on Wednesday at 10:00, Home shows 'Safety score 97, Excellent', 'No weak spots in your last trip.', tiles Speed 93, Smooth driving 100, Braking 100, Awareness 100, the trip under Recent trips as 'Maple Street → Harbor Road, Nov 11 · 3 min', and habits over 1 trip: building a baseline, 1 of 4 good, and each habit's bar.",
   startsAt: "home-screen",
   steps: [
     {
@@ -34,8 +34,8 @@ export default {
       name: "Recent trips lists the one trip",
       run: async (app) => {
         await app.scrollTo("home-recent-trip-0");
-        await app.expectText("home-recent-trip-0", "Open Unknown route trip details");
-        await app.expectText("home-recent-trip-0-title", "Unknown route");
+        await app.expectText("home-recent-trip-0", "Open Maple Street → Harbor Road trip details");
+        await app.expectText("home-recent-trip-0-title", "Maple Street → Harbor Road");
         await app.expectText("home-recent-trip-0-facts", /^Nov 11(, 2026)? · 3 min$/);
         await app.expectAbsent("home-recent-trip-1");
       },

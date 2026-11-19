@@ -9,7 +9,7 @@ import type { Scenario } from "../scripts/scenario.ts";
  */
 export default {
   description:
-    "Open the finished 10:00 commute from Trips. The trip screen shows 'Trip score 97, Excellent', 4 min, distance unavailable and 1 event, the four factors at 93, 100, 100 and 100, habits '1 good and 3 dangerous' at 25 percent, three coaching tips, and the seven trip stats.",
+    "Open the finished 10:00 commute from Trips. The trip screen shows 'Maple Street → Harbor Road', 'Trip score 97, Excellent', 4 min, 2.7 mi and 1 event, the four factors at 93, 100, 100 and 100, habits '1 good and 3 dangerous' at 25 percent, three coaching tips, and the seven trip stats.",
   startsAt: "home-screen",
   steps: [
     {
@@ -20,7 +20,7 @@ export default {
         );
         await app.waitForText("live-connection", /^Connected\./, 15_000);
         await app.press("trips-tab");
-        await app.waitForText("trips-row-0-title", "Unknown route", 90_000);
+        await app.waitForText("trips-row-0-title", "Maple Street → Harbor Road", 90_000);
       },
     },
     {
@@ -29,10 +29,10 @@ export default {
         await app.press("trips-row-0");
         await app.waitFor("trip-screen");
         await app.waitForText("trip-score-dial", "Trip score 97, Excellent");
-        await app.expectText("trip-title", "Unknown route");
+        await app.expectText("trip-title", "Maple Street → Harbor Road");
         await app.expectText("trip-when", /^Nov 11(, 2026)?$/);
         await app.expectText("trip-quick-stats-duration", "Duration 4 min");
-        await app.expectText("trip-quick-stats-distance", "Distance Distance unavailable");
+        await app.expectText("trip-quick-stats-distance", "Distance 2.7 mi");
         await app.expectText("trip-quick-stats-events", "Events 1");
         await app.expectText("trip-factor-speed", "Speed score 93. Show score deductions.");
         await app.expectText(

@@ -60,6 +60,16 @@ export type Driver = {
   back(): Promise<void>;
   /** Scrolls down until the element with this testID is on screen. Fails the step if it never shows. */
   scrollTo(id: string): Promise<void>;
+  /**
+   * Waits up to `timeoutMs` for a system dialog, such as a permission request, then taps the
+   * button with this exact label, such as "While using the app" or "Don't allow".
+   */
+  answerDialog(button: string, timeoutMs?: number): Promise<void>;
+  /**
+   * Grants, denies or resets one of the app's permissions in the system. On Android denying or
+   * resetting a granted permission kills the app; relaunch it afterwards.
+   */
+  setPermission(action: "grant" | "deny" | "reset", permission: "location"): Promise<void>;
 };
 
 /** The system appearances a scenario can put the device in. */
@@ -305,6 +315,13 @@ function makeDriver(
     async scrollTo(id) {
       await device(["scroll", "down", "0.5", "--until", selector(id), "--max-passes", "12"]);
       await device(["is", "visible", selector(id)]);
+    },
+    async answerDialog(button, timeoutMs = 10_000) {
+      await device(["alert", "wait", String(timeoutMs)], timeoutMs + 30_000);
+      await device(["press", `label=${JSON.stringify(button)}`]);
+    },
+    async setPermission(action, permission) {
+      await device(["settings", "permission", action, permission, "--app", app.appId]);
     },
   };
 }

@@ -27,10 +27,7 @@ export default {
         await app.expectText("trips-subtitle", "2 completed trips");
         await app.expectText("trips-row-0-score", "87");
         await app.expectText("trips-row-1-score", "97");
-        await app.expectText(
-          "trips-row-1-facts",
-          /^Oct 1(, 2026)? · 4 min · Distance unavailable$/,
-        );
+        await app.expectText("trips-row-1-facts", /^Oct 1(, 2026)? · 4 min · 2\.7 mi$/);
       },
     },
     {

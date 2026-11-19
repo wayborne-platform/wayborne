@@ -19,7 +19,7 @@ export default {
         );
         await app.waitForText("live-connection", /^Connected\./, 15_000);
         await app.press("trips-tab");
-        await app.waitForText("trips-row-0-title", "Unknown route", 90_000);
+        await app.waitForText("trips-row-0-title", "Maple Street → Harbor Road", 90_000);
         await app.expectText("trips-row-0-score", "87");
         await app.expectText("trips-row-0-events", "1 safety event");
       },
