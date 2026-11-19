@@ -10,8 +10,9 @@
  * screenshot and recording goes through it. The install check, Metro and the bundle warm-up are
  * done once for all of them. Each scenario writes artifacts/scenarios/<runId>/ (index.html,
  * report.json, metro.log, install.log, video, screenshots) and prints one JSON line on stdout.
- * Exits with the worst outcome: 0 all passed, 1 one failed, 2 one could not run. Progress goes
- * to stderr.
+ * A scenario that could not run is run once more, and its line and page give the first attempt's
+ * reason; one that failed is never run again. Exits with the worst final outcome: 0 all passed,
+ * 1 one failed, 2 one could not run. Progress goes to stderr.
  */
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, openSync, readdirSync } from "node:fs";
@@ -101,6 +102,8 @@ type Outcome =
   | { outcome: "passed" }
   | { outcome: "failed"; failure: StoppedStep; skipped: string[] }
   | { outcome: "could-not-run"; reason: string; failure: StoppedStep | null; skipped: string[] };
+/** The attempt that could not run, which a second attempt repeats: its reason and its run folder. */
+type FirstAttempt = { reason: string; runId: string };
 /** What the runner learns about the run as it goes. Paths are relative to the run folder. */
 type Facts = {
   scenario: string;
@@ -113,6 +116,8 @@ type Facts = {
   steps: PassedStep[];
   videos: string[];
   logs: string[];
+  /** Set when this run is the second attempt of a scenario that could not run. */
+  firstAttempt: FirstAttempt | null;
 };
 /** report.json, and what index.html shows. */
 export type Report = Outcome & Facts & { durationMs: number };
@@ -613,9 +618,14 @@ type Shared = {
 
 /**
  * Runs one scenario on the shared setup, or reports it could not run when `shared` is the reason
- * setup failed. Writes its run folder and returns its report. Never throws.
+ * setup failed. `firstAttempt` is set when this run repeats one that could not run. Writes its run
+ * folder and returns its report. Never throws.
  */
-async function runScenario(name: string, shared: Shared | { failed: string }): Promise<Report> {
+async function runScenario(
+  name: string,
+  shared: Shared | { failed: string },
+  firstAttempt: FirstAttempt | null,
+): Promise<Report> {
   const startedAt = new Date();
   const runId = startedAt.toISOString().replaceAll(/[:.]/g, "-");
   const runDir = path.join(repo, "artifacts/scenarios", runId);
@@ -630,6 +640,7 @@ async function runScenario(name: string, shared: Shared | { failed: string }): P
     steps: [],
     videos: [],
     logs: [],
+    firstAttempt,
   };
   let recording = false;
   let appearanceChanged = false;
@@ -724,8 +735,19 @@ async function runScenario(name: string, shared: Shared | { failed: string }): P
 }
 
 /**
+ * Runs a scenario, and once more when it could not run, as a tool or device hiccup may stop one
+ * run. Returns the report of the last attempt.
+ */
+async function runWithRetry(name: string, shared: Shared | { failed: string }) {
+  const first = await runScenario(name, shared, null);
+  if (first.outcome !== "could-not-run") return first;
+  progress(`${name} could not run (${first.reason}); running it once more`);
+  return runScenario(name, shared, { reason: first.reason, runId: first.runId });
+}
+
+/**
  * Parses the CLI, prepares device, app and Metro once, runs each scenario in turn, prints one
- * JSON line per scenario, and returns the exit code of the worst outcome. Never throws.
+ * JSON line per scenario, and returns the exit code of the worst final outcome. Never throws.
  */
 async function main() {
   const { values, positionals } = parseArgs({
@@ -793,7 +815,7 @@ async function main() {
   let exitCode: number = exitCodes.passed;
   try {
     for (const name of names.length > 0 ? names : [""]) {
-      const report = await runScenario(name, shared);
+      const report = await runWithRetry(name, shared);
       exitCode = Math.max(exitCode, exitCodes[report.outcome]);
       console.log(
         JSON.stringify({
@@ -804,6 +826,9 @@ async function main() {
             : report.outcome === "failed"
               ? { step: report.failure.name, error: report.failure.error }
               : { reason: report.reason }),
+          ...(report.firstAttempt === null
+            ? { attempts: 1 }
+            : { attempts: 2, firstAttemptReason: report.firstAttempt.reason }),
           page: path.join(repo, "artifacts/scenarios", report.runId, "index.html"),
           durationMs: report.durationMs,
         }),
