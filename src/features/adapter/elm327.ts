@@ -1,3 +1,5 @@
+import type { Clock } from "@/lib/clock";
+
 /** Why a command produced no usable answer. Every caller must handle each kind. */
 export type CommandError =
   /** No claimed reply before the command's timeout. */
@@ -50,12 +52,12 @@ function replyLines(frame: string, command: string) {
 }
 
 /**
- * The command channel over a transport: one command at a time, each with a timeout.
+ * The command channel over a transport: one command at a time, each with a timeout on `clock`.
  * Feed it every notification through `receive`. Replies are framed at the prompt, so a reply split
  * across notifications, or two replies in one, both work. A reply the waiting command does not
  * claim, or one that arrives with nothing waiting, is discarded.
  */
-export function createChannel(write: (bytes: Uint8Array) => void) {
+export function createChannel(write: (bytes: Uint8Array) => void, clock: Clock) {
   let buffer = "";
   let open = true;
   let waiting: {
@@ -68,12 +70,11 @@ export function createChannel(write: (bytes: Uint8Array) => void) {
   function run<T>(command: Command<T>) {
     return new Promise<Outcome<T>>((resolve) => {
       if (!open) return resolve({ ok: false, error: { kind: "closed", command: command.text } });
-      const timer = setTimeout(
-        () => fail({ kind: "timeout", command: command.text }),
-        command.timeoutMs,
+      const cancelTimeout = clock.after(command.timeoutMs, () =>
+        fail({ kind: "timeout", command: command.text }),
       );
       const finish = (outcome: Outcome<T>) => {
-        clearTimeout(timer);
+        cancelTimeout();
         waiting = null;
         resolve(outcome);
       };
