@@ -8,7 +8,7 @@ import {
 } from "@/features/location";
 import type { Cancel } from "@/lib/clock";
 import type { DrivePoint, DriveTimeline } from "../../../fixtures/drives/drive";
-import type { Playhead } from "./playhead";
+import { type Playhead, sampleIndex } from "./playhead";
 
 /** How far from a fixture place the replay geocoder still answers with its name. */
 const placeRadiusMetres = 50;
@@ -30,9 +30,9 @@ export type LocationReplay = { kind: "route"; stopsAtSecond: number | null } | {
 
 /**
  * Location for a replayed drive, always permitted. With a route it delivers the fix for each
- * whole drive second as the playhead reaches it, the latest one at once when a watch starts, as
- * the device's first reading does. `positions[k]` is where the car is at drive second k, and the
- * GPS speed is sample k's. Its geocoder names a position with the fixture place within 50 m, and
+ * sample as the playhead reaches it, the latest one at once when a watch starts, as the device's
+ * first reading does. Fix k is at `positions[k]` with sample k's speed, and before the drive's
+ * first second it is fix 0, as the telemetry's sample is (see `sampleIndex`). Its geocoder names a position with the fixture place within 50 m, and
  * nothing else, so no network is involved.
  */
 export function createReplayLocation(
@@ -52,11 +52,11 @@ export function createReplayLocation(
       requestPermission: granted,
       watch(clock, onFix): Cancel {
         let cancel: Cancel = () => {};
-        /** Delivers the fix for drive second `second`, then waits for the next whole second. */
-        const deliver = (second: number) => {
-          const position = positions[second];
-          const sample = drive.samples[second];
-          if (second >= end || !position || !sample) return;
+        /** Delivers the fix for sample `index`, then waits until the playhead reaches the next one. */
+        const deliver = (index: number) => {
+          const position = positions[index];
+          const sample = drive.samples[index];
+          if (index >= end || !position || !sample) return;
           const gpsSpeed = sample.speedKmh / 3.6;
           onFix({
             position,
@@ -64,11 +64,12 @@ export function createReplayLocation(
             accuracy: isMetres(replayAccuracyMetres) ? replayAccuracyMetres : null,
             at: clock.now(),
           });
-          cancel = playhead.clock.after((second + 1 - playhead.second()) * 1000, () =>
-            deliver(second + 1),
+          const nextAtMs = (index + 1) * drive.intervalMs;
+          cancel = playhead.clock.after(nextAtMs - playhead.second() * 1000, () =>
+            deliver(index + 1),
           );
         };
-        deliver(Math.max(0, Math.floor(playhead.second())));
+        deliver(sampleIndex(playhead.second(), drive.intervalMs));
         return () => cancel();
       },
     },

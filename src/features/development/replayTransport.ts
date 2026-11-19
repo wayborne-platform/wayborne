@@ -1,7 +1,7 @@
 import type { DongleTransport, TransportEvents } from "@/features/adapter";
 import type { Cancel } from "@/lib/clock";
 import type { DriveSample, DriveTimeline } from "../../../fixtures/drives/drive";
-import type { Playhead } from "./playhead";
+import { type Playhead, sampleIndex } from "./playhead";
 
 /**
  * What the virtual adapter replays: the drive, the playhead it plays at (its clock replays faster
@@ -133,8 +133,8 @@ export function createReplayTransport(replay: AdapterReplay): DongleTransport {
       notify(receivedMs, "?\r>");
       return;
     }
-    const sample =
-      replay.drive.samples[Math.floor((playhead.second() * 1000) / replay.drive.intervalMs)];
+    const { samples, intervalMs } = replay.drive;
+    const sample = samples[sampleIndex(playhead.second(), intervalMs)];
     const pid = Number.parseInt(command.slice(2, 4), 16);
     const data =
       protocol === vehicleProtocol && sample && command.startsWith("01")
