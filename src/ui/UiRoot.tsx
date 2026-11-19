@@ -7,8 +7,8 @@ import { Uniwind, useUniwind } from "uniwind";
 /**
  * Wraps the whole app once, in the root layout. Loading it loads the design tokens, and it hands
  * the device's safe-area insets to Uniwind so classes such as `pt-safe` and `bottom-safe-or-5` work.
- * The theme follows the system appearance; `Uniwind.setTheme` can override it later, and the
- * status bar icons follow whichever theme is active.
+ * The theme is whichever the Settings appearance picked through `Uniwind.setTheme` (the system
+ * appearance unless the driver chose Light or Dark), and the status bar icons follow it.
  */
 export function UiRoot({ children }: { children: ReactNode }) {
   const { theme } = useUniwind();
