@@ -1,5 +1,18 @@
 import { openDatabaseSync, type SQLiteDatabase } from "expo-sqlite";
 import { z } from "zod";
+import { speedInMph } from "@/features/adapter";
+import {
+  type Band,
+  bandOf,
+  defaultSpeedingThreshold,
+  isScore,
+  type Score,
+  type ScoringInput,
+  scoreFormulaVersion,
+  scoreTrip,
+  type TripScore,
+  toMph,
+} from "@/features/score";
 import { type ClockTime, isClockTime } from "@/lib/clock";
 import { isTripId, type Sample, type TripId, type TripState, type TripWrite } from "./lifecycle";
 
@@ -35,27 +48,55 @@ const migrations = [
     throttle_percent REAL NOT NULL,
     PRIMARY KEY (trip_id, seq)
   ) STRICT, WITHOUT ROWID;`,
+  // The phone's UTC offset when a trip started, so its time-of-day score never follows a later
+  // timezone change. Trips from before this migration have none. Each ended trip's score, with
+  // the formula version and speeding threshold it was computed under; a null score is a trip
+  // with nothing to score.
+  `ALTER TABLE trip ADD COLUMN utc_offset_minutes INTEGER;
+  CREATE TABLE trip_score (
+    trip_id TEXT PRIMARY KEY NOT NULL REFERENCES trip (id),
+    formula_version INTEGER NOT NULL,
+    speeding_threshold_mph REAL NOT NULL,
+    score INTEGER CHECK (score BETWEEN 1 AND 100),
+    event_count INTEGER CHECK (event_count >= 0),
+    CHECK ((score IS NULL) = (event_count IS NULL))
+  ) STRICT;`,
 ] as const;
 
-/** A trip in the list, newest first. An open trip has not ended, so its last reading bounds it. */
+/** What the Trips list shows of a trip's score: the chip, its band, and the events line. */
+type ListedScore =
+  | { kind: "unscored" }
+  | { kind: "scored"; score: Score; band: Band; eventCount: number };
+
+/**
+ * A trip in the list, newest first. An open trip has not ended, so its last reading bounds it.
+ * An ended trip's score is the stored one; an open trip's is computed from its samples so far,
+ * as the legacy list does.
+ */
 export type TripSummary = {
   id: TripId;
   adapter: string;
   startedAt: ClockTime;
+  score: ListedScore;
 } & ({ status: "open"; lastSampleAt: ClockTime } | { status: "ended"; endedAt: ClockTime });
 
 /** The newest trips, at most `limit`, and how many exist. */
-export type TripPage = { trips: readonly TripSummary[]; total: number };
+type TripPage = { trips: readonly TripSummary[]; total: number };
+
+/** One trip with what its score is computed from. */
+type StoredTrip = { summary: TripSummary; input: ScoringInput };
 
 /** The outcome of a storage call. `message` is what went wrong, fit to show the driver. */
 export type Stored<T> = { ok: true; value: T } | { ok: false; message: string };
 
 const clockTime = z.custom<ClockTime>((value) => typeof value === "number" && isClockTime(value));
 const tripId = z.custom<TripId>((value) => typeof value === "string" && isTripId(value));
+const score = z.custom<Score>((value) => typeof value === "number" && isScore(value));
 
 const versionRow = z.object({ user_version: z.number().int().nonnegative() });
 const idRow = z.object({ id: tripId });
 const countRow = z.object({ total: z.number().int().nonnegative() });
+const sampleRow = z.object({ at: clockTime, speed_kmh: z.number().int().nonnegative() });
 
 /** The open trip's row joined with its newest sample's speed, parsed into the lifecycle state. */
 const openTripRow = z
@@ -82,31 +123,26 @@ const openTripRow = z
       : { status: "suspended", trip, suspendedAt: row.suspended_at };
   });
 
-const summaryRow = z
-  .object({
-    id: tripId,
-    adapter: z.string(),
-    started_at: clockTime,
-    last_sample_at: clockTime,
-    ended_at: clockTime.nullable(),
-  })
-  .transform((row): TripSummary =>
-    row.ended_at === null
-      ? {
-          id: row.id,
-          adapter: row.adapter,
-          startedAt: row.started_at,
-          status: "open",
-          lastSampleAt: row.last_sample_at,
-        }
-      : {
-          id: row.id,
-          adapter: row.adapter,
-          startedAt: row.started_at,
-          status: "ended",
-          endedAt: row.ended_at,
-        },
-  );
+/** A trip row with its current stored score, if any. `scored_by` is null when none is current. */
+const tripRow = z.object({
+  id: tripId,
+  adapter: z.string(),
+  started_at: clockTime,
+  last_sample_at: clockTime,
+  ended_at: clockTime.nullable(),
+  utc_offset_minutes: z.number().int().nullable(),
+  scored_by: z.number().int().nullable(),
+  score: score.nullable(),
+  event_count: z.number().int().nonnegative().nullable(),
+});
+type TripRow = z.infer<typeof tripRow>;
+
+/** Selects trip rows joined with the score computed under the current formula and threshold. */
+const tripRowsSql = `SELECT trip.id, trip.adapter, trip.started_at, trip.last_sample_at, trip.ended_at,
+    trip.utc_offset_minutes, s.formula_version AS scored_by, s.score, s.event_count
+  FROM trip LEFT JOIN trip_score s ON s.trip_id = trip.id
+    AND s.formula_version = ${scoreFormulaVersion}
+    AND s.speeding_threshold_mph = ${defaultSpeedingThreshold}`;
 
 /** Runs one storage call, turning any SQLite or parse failure into a message. */
 function attempt<T>(action: () => T): Stored<T> {
@@ -132,18 +168,109 @@ function migrate(db: SQLiteDatabase) {
   );
 }
 
+/**
+ * What a trip's score is computed from. No posted limits and no phone-handling detection
+ * exist yet, so every sample has no limit and there are no phone events: the score treats both
+ * as absent, the way the legacy formulas treat a trip without them.
+ */
+function scoringInput(db: SQLiteDatabase, id: TripId, utcOffsetMinutes: number | null) {
+  const samples = z
+    .array(sampleRow)
+    .parse(db.getAllSync("SELECT at, speed_kmh FROM sample WHERE trip_id = ? ORDER BY seq", id));
+  return {
+    samples: samples.map((row) => ({
+      at: row.at,
+      speed: toMph(speedInMph({ kmh: row.speed_kmh })),
+      speedLimit: null,
+    })),
+    phoneEvents: [],
+    utcOffsetMinutes,
+    speedingThreshold: defaultSpeedingThreshold,
+  } satisfies ScoringInput;
+}
+
+/** The list's view of a score. */
+function listed(tripScore: TripScore): ListedScore {
+  return tripScore.kind === "unscored"
+    ? tripScore
+    : {
+        kind: "scored",
+        score: tripScore.score,
+        band: tripScore.band,
+        eventCount: tripScore.events.count,
+      };
+}
+
+/** Computes an ended trip's score from its samples and stores it under the current version. */
+function storeScore(db: SQLiteDatabase, id: TripId) {
+  const row = z
+    .object({ utc_offset_minutes: z.number().int().nullable() })
+    .parse(db.getFirstSync("SELECT utc_offset_minutes FROM trip WHERE id = ?", id));
+  const facts = listed(scoreTrip(scoringInput(db, id, row.utc_offset_minutes)));
+  db.runSync(
+    `INSERT OR REPLACE INTO trip_score
+       (trip_id, formula_version, speeding_threshold_mph, score, event_count)
+     VALUES (?, ?, ?, ?, ?)`,
+    id,
+    scoreFormulaVersion,
+    defaultSpeedingThreshold,
+    facts.kind === "scored" ? facts.score : null,
+    facts.kind === "scored" ? facts.eventCount : null,
+  );
+}
+
+/**
+ * Rescores, in one transaction, every ended trip whose stored score is missing or was computed
+ * under another formula version or threshold. Runs each time the database opens, so a formula
+ * change never leaves a stale number on screen.
+ */
+function rescoreStale(db: SQLiteDatabase) {
+  const stale = z.array(idRow).parse(
+    db.getAllSync(
+      `SELECT trip.id FROM trip LEFT JOIN trip_score s ON s.trip_id = trip.id
+         WHERE trip.ended_at IS NOT NULL AND (s.trip_id IS NULL OR s.formula_version != ?
+           OR s.speeding_threshold_mph != ?)`,
+      scoreFormulaVersion,
+      defaultSpeedingThreshold,
+    ),
+  );
+  if (stale.length > 0) db.withTransactionSync(() => stale.forEach(({ id }) => storeScore(db, id)));
+}
+
+/** A parsed row as the list shows it. Scores the trip from its samples when no current score is stored. */
+function summaryOf(db: SQLiteDatabase, row: TripRow): TripSummary {
+  const tripScore: ListedScore =
+    row.scored_by === null
+      ? listed(scoreTrip(scoringInput(db, row.id, row.utc_offset_minutes)))
+      : row.score === null || row.event_count === null
+        ? { kind: "unscored" }
+        : {
+            kind: "scored",
+            score: row.score,
+            band: bandOf(row.score),
+            eventCount: row.event_count,
+          };
+  const base = { id: row.id, adapter: row.adapter, startedAt: row.started_at, score: tripScore };
+  return row.ended_at === null
+    ? { ...base, status: "open", lastSampleAt: row.last_sample_at }
+    : { ...base, status: "ended", endedAt: row.ended_at };
+}
+
 /** Applies one write. Called inside the transaction of `apply`. */
 function write(db: SQLiteDatabase, change: TripWrite) {
   switch (change.kind) {
     case "start": {
       const { trip, sample } = change;
       db.runSync(
-        "INSERT INTO trip (id, adapter, started_at, last_sample_at, last_moved_at) VALUES (?, ?, ?, ?, ?)",
+        `INSERT INTO trip (id, adapter, started_at, last_sample_at, last_moved_at, utc_offset_minutes)
+         VALUES (?, ?, ?, ?, ?, ?)`,
         trip.id,
         trip.adapter,
         trip.startedAt,
         trip.lastSampleAt,
         trip.lastMovedAt,
+        // The phone's offset at the trip's start, in minutes east of UTC.
+        -new Date(trip.startedAt).getTimezoneOffset(),
       );
       insertSample(db, trip.id, sample);
       return;
@@ -169,6 +296,7 @@ function write(db: SQLiteDatabase, change: TripWrite) {
         change.at,
         change.id,
       );
+      storeScore(db, change.id);
       return;
   }
 }
@@ -187,11 +315,8 @@ function insertSample(db: SQLiteDatabase, id: TripId, sample: Sample) {
   );
 }
 
-/**
- * Opens the trip database, migrating it first. The recorder calls this once at start and is the
- * only caller. The methods are the whole interface to trips on the device.
- */
-export function openTripStorage(): Stored<{
+/** The whole interface to trips on the device. */
+type TripStorage = {
   /** Mints a new trip id from SQLite's random source. */
   mintTripId: () => TripId;
   /** The persisted trip state: the one open trip, recording or suspended, or idle. */
@@ -200,11 +325,24 @@ export function openTripStorage(): Stored<{
   apply: (writes: readonly TripWrite[]) => Stored<null>;
   /** The newest `limit` trips by start time, and the total count. */
   listTrips: (limit: number) => Stored<TripPage>;
-}> {
-  return attempt(() => {
+  /** One trip and its scoring input, or null when no trip has this id. */
+  readTrip: (id: TripId) => Stored<StoredTrip | null>;
+};
+
+/** The database once it opened. A failed open is not kept, so the next call tries again. */
+let opened: TripStorage | null = null;
+
+/**
+ * Opens the trip database, migrating it and rescoring stale trips first, or returns the one
+ * already open. The recorder writes through it and the trip screen reads through it.
+ */
+export function openTripStorage(): Stored<TripStorage> {
+  if (opened) return { ok: true, value: opened };
+  const result = attempt((): TripStorage => {
     const db = openDatabaseSync("wayborne.db");
     db.execSync("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
     migrate(db);
+    rescoreStale(db);
     return {
       mintTripId: () => idRow.parse(db.getFirstSync("SELECT lower(hex(randomblob(16))) AS id")).id,
       loadState: () =>
@@ -226,15 +364,23 @@ export function openTripStorage(): Stored<{
       listTrips: (limit) =>
         attempt(() => ({
           trips: z
-            .array(summaryRow)
-            .parse(
-              db.getAllSync(
-                "SELECT id, adapter, started_at, last_sample_at, ended_at FROM trip ORDER BY started_at DESC LIMIT ?",
-                limit,
-              ),
-            ),
+            .array(tripRow)
+            .parse(db.getAllSync(`${tripRowsSql} ORDER BY trip.started_at DESC LIMIT ?`, limit))
+            .map((row) => summaryOf(db, row)),
           total: countRow.parse(db.getFirstSync("SELECT COUNT(*) AS total FROM trip")).total,
         })),
+      readTrip: (id) =>
+        attempt(() => {
+          const found = db.getFirstSync(`${tripRowsSql} WHERE trip.id = ?`, id);
+          if (found === null) return null;
+          const row = tripRow.parse(found);
+          return {
+            summary: summaryOf(db, row),
+            input: scoringInput(db, row.id, row.utc_offset_minutes),
+          };
+        }),
     };
   });
+  if (result.ok) opened = result.value;
+  return result;
 }
