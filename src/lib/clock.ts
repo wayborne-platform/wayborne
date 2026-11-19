@@ -30,13 +30,25 @@ function toClockTime(ms: number) {
 }
 
 /**
- * A clock for a sped-up replay. It starts where a clock `speed` times faster than the wall clock,
- * reading `reading` (default `from`) at wall time `from`, would be now, so clocks made later with
- * the same arguments start at or past it, even in another process. From there it is a simulation
- * clock: its timers fire one at a time in due order, and its time moves only to the due time of
- * the timer that fires. Each waits `1 / speed` of its remaining time in real time. Android
- * delivers JS timers on frame boundaries, so short real waits run late; that slows the replay in
- * real time but never stretches or reorders its time. Speed 1 reading `from` is the wall clock.
+ * Promise hops the clock waits after firing a timer before it fires the next one in the same
+ * batch. A timer's action resolves promises whose chains set the next timers (the adapter
+ * session's command queue takes under ten hops); every hop lets each waiting chain take a step,
+ * so those timers are set, and ordered, before the clock picks the next one.
+ */
+const settleHops = 64;
+/** The longest a batch of due timers holds the JS thread before it lets a frame through. */
+const batchMs = 8;
+
+/**
+ * A clock for a sped-up replay. It reads as a clock `speed` times faster than the wall clock that
+ * read `reading` (default `from`) at wall time `from`, so clocks made later with the same
+ * arguments start at or past it, even in another process. From there it is a simulation clock:
+ * its timers fire one at a time in due order, and its time moves only to the due time of the
+ * timer that fires. A timer is due in real time when that faster clock reaches it. Android runs
+ * JS timers only on frame callbacks, so every timer already due fires in one batch, settling the
+ * promise chains each one starts before the next, and a late batch catches up instead of slowing
+ * the replay. Real time never stretches or reorders its time. Speed 1 reading `from` is the wall
+ * clock.
  */
 export function acceleratedClock(speed: number, from: number, reading = from): Clock {
   if (speed === 1 && reading === from) return systemClock;
@@ -44,21 +56,38 @@ export function acceleratedClock(speed: number, from: number, reading = from): C
   /** Pending timers, earliest due first, ties in the order they were set. */
   const pending: { due: number; action: () => void }[] = [];
   let cancelWait: Cancel = () => {};
+  let firing = false;
 
-  /** Waits in real time for the earliest pending timer. */
+  /** The wall time at which the faster clock reads `due`. */
+  const wallTimeOf = (due: number) => from + (due - reading) / speed;
+
+  /** Fires every pending timer whose wall time has come, for at most `batchMs`, then waits again. */
+  const fireDue = async () => {
+    firing = true;
+    const stopAt = Date.now() + batchMs;
+    try {
+      for (
+        let next = pending[0];
+        next && wallTimeOf(next.due) <= Date.now() && Date.now() < stopAt;
+        next = pending[0]
+      ) {
+        pending.shift();
+        current = Math.max(current, next.due);
+        next.action();
+        for (let hop = 0; hop < settleHops; hop += 1) await Promise.resolve();
+      }
+    } finally {
+      firing = false;
+      waitForNext();
+    }
+  };
+
+  /** Waits in real time for the earliest pending timer, unless a batch is already firing. */
   const waitForNext = () => {
     cancelWait();
     const next = pending[0];
-    if (!next) return;
-    const timer = setTimeout(
-      () => {
-        pending.shift();
-        current = Math.max(current, next.due);
-        waitForNext();
-        next.action();
-      },
-      (next.due - current) / speed,
-    );
+    if (!next || firing) return;
+    const timer = setTimeout(() => void fireDue(), Math.max(0, wallTimeOf(next.due) - Date.now()));
     cancelWait = () => clearTimeout(timer);
   };
 
