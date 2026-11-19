@@ -107,6 +107,7 @@
   /* Radii. Circles use `rounded-full`. */
   --radius-track: 3px;
   --radius-tile: 10px;
+  --radius-button: 14px;
   --radius-panel: 20px;
   --radius-tab-bar: 22px;
   --radius-panel-lg: 24px;
@@ -217,6 +218,10 @@
 
 @utility shadow-inset {
   box-shadow: var(--shadow-inset);
+}
+
+@utility shadow-accent {
+  box-shadow: var(--shadow-accent);
 }
 
 /* Hairline rules between rows and cells, one device pixel wide. */

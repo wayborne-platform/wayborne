@@ -1,5 +1,7 @@
 import { NativeTabs } from "expo-router/native-tabs";
 import { useCSSVariable } from "uniwind";
+import { startTripRecorder } from "@/features/drive";
+import { useWhileMounted } from "@/lib/useWhileMounted";
 import { UiRoot } from "@/ui/UiRoot";
 
 /**
@@ -8,6 +10,7 @@ import { UiRoot } from "@/ui/UiRoot";
  * Android uses `_layout.android.tsx`. Each trigger's testID is its `id=` selector for scenarios.
  */
 export default function RootLayout() {
+  useWhileMounted(startTripRecorder);
   const primary = useCSSVariable("--color-primary");
   return (
     <UiRoot>
