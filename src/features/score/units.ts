@@ -1,6 +1,7 @@
 declare const mph: unique symbol;
 declare const mphPerSecond: unique symbol;
 declare const score: unique symbol;
+declare const turningForce: unique symbol;
 
 /** A speed in miles per hour, unrounded. Scoring works in mph, as the legacy app does. */
 export type Mph = number & { readonly [mph]: true };
@@ -34,6 +35,28 @@ export function toMph(value: number): Mph {
 export function toMphPerSecond(value: number): MphPerSecond {
   if (!isMphPerSecond(value)) throw new Error(`${value} is not an acceleration.`);
   return value;
+}
+
+/**
+ * What the legacy app calls a turn's "g-force": the larger of |x| and |y| of the phone's
+ * DeviceMotion acceleration, rounded to 0.001. Preserved oddity: the value is the sensor's raw
+ * m/s² with gravity removed, never converted to g, though the legacy copy and threshold say g.
+ */
+export type TurningForce = number & { readonly [turningForce]: true };
+
+/** Narrows a stored number to a TurningForce: finite and not negative. */
+export function isTurningForce(value: number): value is TurningForce {
+  return Number.isFinite(value) && value >= 0;
+}
+
+/**
+ * The turning force of one motion reading, from its x and y acceleration
+ * (utils/safetyEvents.ts getTurningGForce). The recorder calls it on every motion reading.
+ */
+export function toTurningForce(x: number, y: number): TurningForce {
+  const force = Math.round(Math.max(Math.abs(x), Math.abs(y)) * 1000) / 1000;
+  if (!isTurningForce(force)) throw new Error(`${x}, ${y} is not a motion reading.`);
+  return force;
 }
 
 /**

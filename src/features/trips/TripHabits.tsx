@@ -7,6 +7,7 @@ const habitIcons = {
   acceleration: "car-shift-pattern",
   braking: "car-brake-hold",
   focus: "cellphone-off",
+  cornering: "steering",
 } as const satisfies Record<HabitKey, IconName>;
 
 /**

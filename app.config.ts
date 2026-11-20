@@ -55,6 +55,9 @@ export default {
   },
   android: {
     package: variant.id,
+    // expo-sensors adds it for its pedometer and ties the motion permission calls to it. Motion
+    // sensors at the legacy 10 Hz need no permission, and the app never calls those on Android.
+    blockedPermissions: ["android.permission.ACTIVITY_RECOGNITION"],
     adaptiveIcon: {
       foregroundImage: "./assets/icon.png",
       backgroundColor: "#000000",
@@ -62,6 +65,14 @@ export default {
   },
   plugins: [
     "expo-router",
+    // The iOS motion string is the legacy app's (app.json). Asked when the first drive starts.
+    [
+      "expo-sensors",
+      {
+        motionPermission:
+          "Allow Wayborne to use motion sensors to detect braking, acceleration, and turning events during trips.",
+      },
+    ],
     [
       "expo-splash-screen",
       {

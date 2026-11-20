@@ -1,5 +1,6 @@
 import { type Reading, speedInMph } from "@/features/adapter";
 import type { Position, PostedMph } from "@/features/location";
+import type { PhoneEvent, TurningForce, UnsafeTurn } from "@/features/score";
 import type { ClockTime } from "@/lib/clock";
 
 /*
@@ -53,15 +54,10 @@ export type TripEvent =
   /**
    * The adapter session is ready with a new reading. `position` is where the phone was then, or
    * null when no fresh fix was paired with it, and `speedLimit` the posted limit there, or null
-   * when none is known or there is no position.
+   * when none is known or there is no position. `fixAt` is when that position was measured, and
+   * `turning` the newest motion reading's turning force, or null when there is none yet.
    */
-  | {
-      type: "reading";
-      adapter: string;
-      reading: Reading;
-      position: Position | null;
-      speedLimit: PostedMph | null;
-    }
+  | ({ type: "reading"; adapter: string } & Located)
   /** The adapter session was lost or stopped. */
   | { type: "adapter-gone" }
   /** Time passed: a timer fired. */
@@ -69,7 +65,8 @@ export type TripEvent =
 
 /**
  * One reading as written. Storage numbers samples within their trip. A sample without a fix has no
- * position, and a sample without a known limit at its position has no limit.
+ * position or fix time, and a sample without a known limit at its position has no limit. `turning`
+ * is the legacy per-sample motion snapshot, of which scoring reads only the turning force.
  */
 export type Sample = {
   at: ClockTime;
@@ -77,11 +74,25 @@ export type Sample = {
   rpm: number;
   throttlePercent: number;
   position: Position | null;
+  fixAt: ClockTime | null;
   speedLimit: PostedMph | null;
+  turning: TurningForce | null;
 };
 
-/** A reading and the position and limit paired with it. */
-type Located = { reading: Reading; position: Position | null; speedLimit: PostedMph | null };
+/** A reading and what the recorder paired with it. */
+type Located = {
+  reading: Reading;
+  position: Position | null;
+  fixAt: ClockTime | null;
+  speedLimit: PostedMph | null;
+  turning: TurningForce | null;
+};
+
+/**
+ * A record of the trip that is not a sample: a standalone unsafe-turning record or a
+ * phone-handling event. Storage keeps them in their own table, in order.
+ */
+export type DriveEvent = ({ kind: "unsafe-turn" } & UnsafeTurn) | PhoneEvent;
 
 /** A change storage must make. A decision's writes apply in order, all or none. */
 export type TripWrite =
@@ -91,21 +102,25 @@ export type TripWrite =
   | { kind: "record"; trip: OpenTrip; sample: Sample | null }
   | { kind: "suspend"; id: TripId; at: ClockTime }
   | { kind: "resume"; id: TripId }
-  | { kind: "end"; id: TripId; at: ClockTime };
+  | { kind: "end"; id: TripId; at: ClockTime }
+  /** Adds a turn or phone event to the open trip. */
+  | { kind: "event"; id: TripId; event: DriveEvent };
 
 /** The next state and the writes that get storage there. */
 export type Decision = { state: TripState; writes: readonly TripWrite[] };
 
 const unchanged = (state: TripState): Decision => ({ state, writes: [] });
 
-function sampleOf({ reading, position, speedLimit }: Located): Sample {
+function sampleOf({ reading, position, fixAt, speedLimit, turning }: Located): Sample {
   return {
     at: reading.receivedAt,
     speedKmh: reading.speed.kmh,
     rpm: reading.rpm,
     throttlePercent: reading.throttlePercent,
     position,
+    fixAt,
     speedLimit,
+    turning,
   };
 }
 
@@ -205,6 +220,16 @@ export function decide(state: TripState, event: TripEvent, mintId: () => TripId)
         return end(state.trip, state.suspendedAt);
       return unchanged(state);
   }
+}
+
+/**
+ * Whether an open trip still describes a drive in progress at `now`: a reading under 15 minutes
+ * old and movement under 5 (utils/backgroundSessionPolicy.ts openSessionIsCurrent). The phone
+ * handling gate asks it when no reading was recorded in this run.
+ */
+export function openTripIsCurrent(trip: OpenTrip, now: ClockTime) {
+  const lastMovedAt = trip.lastMovedAt ?? trip.lastSampleAt;
+  return now - trip.lastSampleAt < staleAfterMs && now - lastMovedAt < idleAfterMs;
 }
 
 /**

@@ -2194,5 +2194,53 @@
       "toPosition": 239,
       "mph": null
     }
-  ]
+  ],
+  "motion": [
+    {
+      "fromSecond": 10,
+      "untilSecond": 10.5,
+      "x": -4.62,
+      "y": 1.1
+    },
+    {
+      "fromSecond": 205,
+      "untilSecond": 205.4,
+      "x": 0.4,
+      "y": 5.18
+    },
+    {
+      "fromSecond": 205.8,
+      "untilSecond": 206.3,
+      "x": 4.41,
+      "y": -0.6
+    }
+  ],
+  "lifecycle": {
+    "left-while-moving": [
+      {
+        "second": 40.5,
+        "transition": "left"
+      },
+      {
+        "second": 125.5,
+        "transition": "returned"
+      }
+    ],
+    "left-while-stopped": [
+      {
+        "second": 225.5,
+        "transition": "left"
+      },
+      {
+        "second": 232.5,
+        "transition": "returned"
+      }
+    ],
+    "opened-while-moving": [
+      {
+        "second": 125.5,
+        "transition": "opened"
+      }
+    ]
+  }
 }

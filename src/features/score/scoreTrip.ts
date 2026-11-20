@@ -1,6 +1,6 @@
 import type { Position } from "@/features/location";
 import type { ClockTime } from "@/lib/clock";
-import { locatedEvents } from "./events";
+import { isUnsafeTurning, locatedEvents, type Marker } from "./events";
 import { type CoachingTip, coachingFor, type HabitReport, habitsFor } from "./habits";
 import {
   type Band,
@@ -11,6 +11,7 @@ import {
   toMph,
   toMphPerSecond,
   toScore,
+  type TurningForce,
 } from "./units";
 
 /*
@@ -24,7 +25,7 @@ import {
  * they were computed with and are recomputed when it differs (legacy
  * SAFETY_SCORE_CALCULATION_VERSION in types/scoring.ts).
  */
-export const scoreFormulaVersion = 2;
+export const scoreFormulaVersion = 3;
 
 /** How far over the posted limit counts as speeding until the driver changes it in Settings (constants/scoring.ts DEFAULT_SPEEDING_THRESHOLD_MPH). */
 export const defaultSpeedingThreshold = toMph(5);
@@ -66,18 +67,47 @@ export type ScoringSample = {
   speedLimit: Mph | null;
   /** Where the phone was, or null when no fix was paired with the sample. Events need one. */
   position: Position | null;
+  /**
+   * When `position` was measured, or null when unknown (samples from before it was stored).
+   * Events without a position are placed on the sample nearest in this time, else in `at`
+   * (utils/locatedLogs.ts locatedLogMeasuredAt).
+   */
+  fixAt: ClockTime | null;
+  /**
+   * The turning force of the newest motion reading when the sample was taken (the legacy
+   * per-sample deviceMotion), or null when the drive had no motion reading yet.
+   */
+  turning: TurningForce | null;
 };
 
+/** The phone-handling events that may cost points (utils/distractionPolicy.ts SCORED_DISTRACTION_REASONS). */
+type ScoredPhoneKind = "opened-while-driving";
+/** The ones that are recorded, drawn and counted, but never scored: leaving looks the same as opening Maps. */
+type RecordedPhoneKind = "left-the-app" | "returned-to-the-app";
+/** Why a phone-handling event was raised: a cold launch mid-drive, or leaving or returning to the app. */
+export type PhoneEventKind = ScoredPhoneKind | RecordedPhoneKind;
+
 /**
- * A phone-handling event recorded during the trip. Only `opened-while-driving` can cost points;
- * leaving the app is shown but never scored (utils/distractionPolicy.ts).
+ * A phone-handling event recorded during the trip, at its own fix when the recorder had a recent
+ * one, else with no position (services/loggingService.ts logPhoneHandlingEvent).
  */
-type PhoneEvent = { at: ClockTime; kind: "opened-while-driving" | "left-the-app" };
+export type PhoneEvent = { at: ClockTime; kind: PhoneEventKind; position: Position | null };
+
+/** Whether a phone event may cost points (utils/distractionPolicy.ts distractionEventScores). */
+function scores(event: PhoneEvent): event is PhoneEvent & { kind: ScoredPhoneKind } {
+  return event.kind === "opened-while-driving";
+}
+
+/** A standalone unsafe-turning record: one per threshold crossing of the 10 Hz motion check. */
+export type UnsafeTurn = { at: ClockTime; force: TurningForce };
 
 /** Everything a trip's score depends on. The drive feature builds it from storage. */
 export type ScoringInput = {
   /** The trip's samples in recording order. */
   samples: readonly ScoringSample[];
+  /** Unsafe-turning records in recording order. */
+  turns: readonly UnsafeTurn[];
+  /** Phone-handling events in recording order. */
   phoneEvents: readonly PhoneEvent[];
   /**
    * Minutes east of UTC on the phone when the trip started, so the time of day never moves when
@@ -92,8 +122,11 @@ export type ScoringInput = {
 /** A sample with the acceleration the legacy recorder would have stored on it. */
 export type DrivingSample = ScoringSample & { acceleration: MphPerSecond | null };
 
-/** Any record in the trip's log, sample or phone event, in time order. Phone events have no speed. */
-export type TripRecord = { at: ClockTime; speed: Mph | null };
+/**
+ * Any record in the trip's log, sample, turn or phone event, in time order. Only samples have a
+ * speed. `turning` is a sample's motion snapshot or a turn's force, else null.
+ */
+export type TripRecord = { at: ClockTime; speed: Mph | null; turning: TurningForce | null };
 
 /** The six sub-scores (legacy `breakdown`). */
 export type SubScores = {
@@ -180,6 +213,19 @@ export type TripMetrics = {
   phonePickups: number;
   /** Times the driver left the app. Shown, never scored. */
   appExits: number;
+  /** Every phone event, scored or not, as the focused-driving habit counts them. */
+  appInteractions: number;
+  /**
+   * Samples that carry a motion snapshot (legacy motionDataPoints). Preserved oddity: the legacy
+   * recorder wrote a snapshot on every sample, zeros when the sensor never read, so this is every
+   * sample and the cornering habit is judged on every trip.
+   */
+  motionSamples: number;
+  /**
+   * Distinct unsafe turns: the combined markers holding a turning pin, or when there are none,
+   * runs of turning records (services/tripSummaryService.ts unsafeTurningEvents).
+   */
+  unsafeTurns: number;
 };
 
 /**
@@ -202,18 +248,46 @@ export type TripScore =
        * speeding pins Home's recent rows count (services/dashboardCache.ts badEventsCounts).
        * `highSpeedStretches` counts each rise above 80 mph.
        */
-      events: { count: number; speedingEvents: number; highSpeedStretches: number };
+      events: {
+        count: number;
+        speedingEvents: number;
+        highSpeedStretches: number;
+        markers: readonly Marker[];
+      };
       habits: HabitReport;
       coaching: readonly CoachingTip[];
     };
 
-/** Samples and phone events merged in time order: the legacy `trip.logs` minus connection markers. */
+/**
+ * Samples, turns and phone events merged in time order, a sample before an event at the same
+ * millisecond: the legacy `trip.logs` minus connection markers.
+ */
 export function recordsOf(input: ScoringInput): readonly TripRecord[] {
   const records: TripRecord[] = [
-    ...input.samples.map(({ at, speed }) => ({ at, speed })),
-    ...input.phoneEvents.map(({ at }) => ({ at, speed: null })),
+    ...input.samples.map(({ at, speed, turning }) => ({ at, speed, turning })),
+    ...input.turns.map(({ at, force }) => ({ at, speed: null, turning: force })),
+    ...input.phoneEvents.map(({ at }) => ({ at, speed: null, turning: null })),
   ];
   return records.sort((left, right) => left.at - right.at);
+}
+
+/**
+ * Unsafe turns counted from the records when no marker holds one: each record that tests unsafe
+ * starts a new turn unless the previous record also did and is at most 2 s older
+ * (utils/safetyEvents.ts unsafeTurningEventCount).
+ */
+function turnRuns(records: readonly TripRecord[]) {
+  let count = 0;
+  let previousAt: ClockTime | null = null;
+  for (const { at, turning } of records) {
+    if (turning === null || !isUnsafeTurning(turning)) {
+      previousAt = null;
+      continue;
+    }
+    if (previousAt === null || at - previousAt > 2_000) count += 1;
+    previousAt = at;
+  }
+  return count;
 }
 
 /**
@@ -395,11 +469,17 @@ function highSpeedStretches(records: readonly TripRecord[]) {
 
 /**
  * Whether any record trips a per-sample event test: speeding at the fixed 5 mph, harsh
- * acceleration or braking, or a scored phone event (utils/safetyEvents.ts tripHasSafetyEvents).
+ * acceleration or braking, an unsafe-turning record, or a scored phone event
+ * (utils/safetyEvents.ts tripHasSafetyEvents). A sample's own motion snapshot does not count.
  */
-function hasSafetyEvent(samples: readonly DrivingSample[], phonePickups: number) {
+function hasSafetyEvent(
+  samples: readonly DrivingSample[],
+  turns: readonly UnsafeTurn[],
+  phonePickups: number,
+) {
   return (
     phonePickups > 0 ||
+    turns.some(({ force }) => isUnsafeTurning(force)) ||
     samples.some(
       ({ speed, speedLimit, acceleration }) =>
         (speedLimit !== null && isSpeeding(speed, speedLimit, eventThresholds.speedingMph)) ||
@@ -433,9 +513,7 @@ export function scoreTrip(input: ScoringInput): TripScore {
   const motion = motionMetrics(samples);
   const highSpeed = highSpeedMetrics(samples);
   const timeOfDay = timeOfDayMetrics(records, input.utcOffsetMinutes);
-  const phonePickups = input.phoneEvents.filter(
-    ({ kind }) => kind === "opened-while-driving",
-  ).length;
+  const phonePickups = input.phoneEvents.filter(scores).length;
   const subScores: SubScores = {
     speedControl: speedScore(speed.averageOverThreshold, speed.speedingPercent / 100),
     acceleration:
@@ -459,6 +537,14 @@ export function scoreTrip(input: ScoringInput): TripScore {
     subScores.timeOfDay,
   ];
   const score = toScore(core.reduce((total, next) => total + next, 0) / core.length);
+  const located = locatedEvents(samples, input, {
+    speedingMph: input.speedingThreshold,
+    accelerationMphPerSec: eventThresholds.accelerationMphPerSec,
+    brakingMphPerSec: eventThresholds.brakingMphPerSec,
+  });
+  const turningMarkers = located.markers.filter(({ kinds }) =>
+    kinds.includes("unsafeTurning"),
+  ).length;
   const metrics: TripMetrics = {
     ...speed,
     ...motion,
@@ -467,16 +553,14 @@ export function scoreTrip(input: ScoringInput): TripScore {
     rushHourProportion: timeOfDay.rushHourProportion,
     timeOfDayRiskProportion: timeOfDay.timeOfDayRiskProportion,
     phonePickups,
+    // Only actual exits: a return or a cold launch is not leaving (distractionPolicy.ts countAppExitEvents).
     appExits: input.phoneEvents.filter(({ kind }) => kind === "left-the-app").length,
+    appInteractions: input.phoneEvents.length,
+    motionSamples: input.samples.length,
+    unsafeTurns: turningMarkers > 0 ? turningMarkers : turnRuns(records),
   };
   const stretches = highSpeedStretches(records);
-  const located = locatedEvents(
-    samples,
-    input.speedingThreshold,
-    eventThresholds.accelerationMphPerSec,
-    eventThresholds.brakingMphPerSec,
-  );
-  const fallback = hasSafetyEvent(samples, phonePickups) ? 1 : 0;
+  const fallback = hasSafetyEvent(samples, input.turns, phonePickups) ? 1 : 0;
   return {
     kind: "scored",
     score,
@@ -488,12 +572,9 @@ export function scoreTrip(input: ScoringInput): TripScore {
       count: located.markers.length > 0 ? located.markers.length : fallback,
       speedingEvents: located.speedingPins,
       highSpeedStretches: stretches,
+      markers: located.markers,
     },
-    habits: habitsFor(metrics, {
-      highSpeedStretches: stretches,
-      recordCount: records.length,
-      appInteractions: input.phoneEvents.length,
-    }),
+    habits: habitsFor(metrics, { highSpeedStretches: stretches, recordCount: records.length }),
     coaching: coachingFor(subScores, metrics, stretches),
   };
 }

@@ -46,8 +46,8 @@ export default {
       run: async (app) => {
         await app.scrollTo("home-habit-column-1");
         await app.expectText("home-habits-trip-count", "2 trips");
-        await app.expectText("home-habit-column-0", "10/1: 1 of 4 habits good, 25 percent.");
-        await app.expectText("home-habit-column-1", "11/14: 1 of 4 habits good, 25 percent.");
+        await app.expectText("home-habit-column-0", "10/1: 2 of 5 habits good, 40 percent.");
+        await app.expectText("home-habit-column-1", "11/14: 2 of 5 habits good, 40 percent.");
       },
     },
   ],

@@ -60,6 +60,7 @@ export function storedFactsOf(
       acceleration: outcome("acceleration"),
       braking: outcome("braking"),
       focus: outcome("focus"),
+      cornering: outcome("cornering"),
     },
   };
 }

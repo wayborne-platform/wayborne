@@ -5,8 +5,8 @@ import type { SubScores, TripMetrics } from "./scoreTrip";
  * buildDrivingHabitReport and utils/tripCoaching.ts getTripCoachingTips, copy included.
  */
 
-/** The habits this app can judge. Legacy "cornering" needs phone motion data and joins with it. */
-export type HabitKey = "speed" | "acceleration" | "braking" | "focus";
+/** The habits a trip can be judged on (drivingHabits.ts DrivingHabitKey). */
+export type HabitKey = "speed" | "acceleration" | "braking" | "focus" | "cornering";
 
 /** Each habit's name, in the legacy report order (drivingHabits.ts HABIT_ORDER). */
 export const habitLabels = {
@@ -14,6 +14,7 @@ export const habitLabels = {
   acceleration: "Smooth acceleration",
   braking: "Gentle braking",
   focus: "Focused driving",
+  cornering: "Calm cornering",
 } as const satisfies Record<HabitKey, string>;
 
 /** One habit the trip was judged on. */
@@ -48,11 +49,13 @@ function pluralize(count: number, singular: string, plural = `${singular}s`) {
 
 /**
  * Judges each habit the trip has telemetry for. A habit with no telemetry is left out, never
- * counted as good. `recordCount` is every record in the trip, phone events included.
+ * counted as good. `recordCount` is every record in the trip, turns and phone events included.
+ * Focused driving counts every phone event, scored or not: the card informs, it does not judge.
+ * Calm cornering is judged on every trip with a sample (see `TripMetrics.motionSamples`).
  */
 export function habitsFor(
   metrics: TripMetrics,
-  trip: { highSpeedStretches: number; recordCount: number; appInteractions: number },
+  trip: { highSpeedStretches: number; recordCount: number },
 ): HabitReport {
   const candidates = [
     {
@@ -93,9 +96,17 @@ export function habitsFor(
       key: "focus",
       label: habitLabels.focus,
       observed: metrics.samplesWithLimit > 0 || trip.recordCount > 0,
-      eventCount: trip.appInteractions,
+      eventCount: metrics.appInteractions,
       goodDetail: "No app use recorded while driving.",
-      dangerousDetail: `${pluralize(trip.appInteractions, "app interaction")} while driving.`,
+      dangerousDetail: `${pluralize(metrics.appInteractions, "app interaction")} while driving.`,
+    },
+    {
+      key: "cornering",
+      label: habitLabels.cornering,
+      observed: metrics.motionSamples > 0 || metrics.unsafeTurns > 0,
+      eventCount: metrics.unsafeTurns,
+      goodDetail: "No unsafe turns detected.",
+      dangerousDetail: `${pluralize(metrics.unsafeTurns, "unsafe turn")} detected.`,
     },
   ] as const satisfies readonly {
     key: HabitKey;

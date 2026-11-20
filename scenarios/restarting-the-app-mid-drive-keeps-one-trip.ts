@@ -31,10 +31,18 @@ const link = () =>
  * (under 30 s in): 4 minutes. A trip lost at the kill would start again after it and last about
  * 2. Where the first located sample falls depends on how late the link landed, so the title is
  * only checked to end at Harbor Road and the distance only for its form.
+ *
+ * Under the legacy rules the relaunch is itself a phone event: the app opens cold into the
+ * foreground while a trip is open and current, with no speed reading yet in the new run, so it is
+ * "opened while driving", the one kind that scores. The trip is held as dropped then, so the event
+ * waits and is written, at its launch time, when the resumed trip takes its next reading. The trip
+ * shows one phone pickup, distraction 97 and an Awareness "Phone pickup" deduction; the trip score
+ * leaves distraction out. Awareness itself depends on the hour the run happens in, so only the
+ * pickup is checked. These match the legacy code run on the same recorded data.
  */
 export default {
   description:
-    "Start the synthetic commute at 5x, kill and relaunch the app mid-drive while it records, start the same drive again from where the car has got to, and Trips shows one 4 minute trip, not two.",
+    "Start the synthetic commute at 5x, kill and relaunch the app mid-drive while it records, start the same drive again from where the car has got to, and Trips shows one 4 minute trip, not two, whose trip screen counts the relaunch as one phone pickup.",
   startsAt: "home-screen",
   steps: [
     {
@@ -73,6 +81,26 @@ export default {
         );
         await app.expectText("trips-subtitle", "1 completed trip");
         await app.expectAbsent("trips-row-1");
+      },
+    },
+    {
+      name: "The relaunch counts as one phone pickup",
+      run: async (app) => {
+        await app.press("trips-row-0");
+        await app.waitFor("trip-score-dial");
+        await app.press("trip-factor-awareness");
+        await app.waitForText(
+          "trip-factor-awareness-summary",
+          /^\d+ deductions?\. -\d+(\.\d+)? points$/,
+        );
+        await app.scrollTo("trip-habit-focus");
+        await app.expectText(
+          "trip-habit-focus",
+          "Dangerous habits: Focused driving. 1 app interaction while driving.",
+        );
+        await app.scrollTo("trip-stats-footnote");
+        await app.expectText("trip-stats-phone-pickups", "Phone pickups 1");
+        await app.expectText("trip-stats-left-the-app", "Left the app 0");
       },
     },
   ],

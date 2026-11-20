@@ -6,18 +6,27 @@ import {
   scanSensorSupport,
 } from "@/features/adapter";
 import { deviceLocation, replaceLocationProvider } from "@/features/location";
+import {
+  deviceLifecycle,
+  deviceMotion,
+  replaceAppLifecycle,
+  replaceMotionSource,
+} from "@/features/phone";
 import { acceleratedClock, isClockTime } from "@/lib/clock";
 import { type DriveName, drives } from "../../../fixtures/drives";
 import type { DriveTimeline } from "../../../fixtures/drives/drive";
 import { createPlayhead, type Playhead } from "./playhead";
 import { createReplayLocation, type LocationReplay } from "./replayLocation";
+import { createReplayLifecycle, createReplayMotion, noMotion } from "./replayPhone";
 import { type CarCodesName, carCodes } from "./replayTransport";
 import { createStandInCentral, type StandInBehaviour, standInAdapter } from "./standInCentral";
 
 /**
  * A replay a link asks for: the drive, where it plays, when the adapter is out of reach, its
- * location (replayed, or the phone's own with the device's posted limits), what the stand-in
- * radio does, and whether the link picks the adapter as a driver would.
+ * location (replayed, or the phone's own with the device's posted limits), its motion (none, the
+ * drive's, or the phone's own sensor), its app lifecycle (none, a script of the drive's, or the
+ * phone's own), what the stand-in radio does, and whether the link picks the adapter as a driver
+ * would.
  */
 type Replay = {
   drive: DriveTimeline;
@@ -25,6 +34,8 @@ type Replay = {
   away: { from: number; until: number } | null;
   codes: CarCodesName;
   location: LocationReplay | { kind: "device" };
+  motion: "none" | "drive" | "device";
+  phone: { kind: "script"; name: string | null } | { kind: "device" };
   central: StandInBehaviour;
   pick: boolean;
 };
@@ -89,6 +100,10 @@ function localTimeParam(query: URLSearchParams) {
  * adapter reconnects by itself.
  * `codes=<none|one|several|unlisted|silent>` (default none) is what the car's computer holds for
  * the check-engine reads; see `carCodes` in replayTransport.ts.
+ * `motion=<none|drive|device>` (default none: the sensor never reads, so no sample carries motion)
+ * is what the phone's motion sensor reads: the drive's motion timeline, or the phone's own sensor.
+ * `phone=<none|device|script name>` (default none: no lifecycle change) is this app's lifecycle:
+ * the phone's own, or one of the drive's lifecycle scripts such as `left-while-moving`.
  * Without `clockFrom` the drive starts at `start` when the adapter connects. With it, the sped-up
  * clock reads `clockFrom` at wall time `clockFrom` and the drive is at `start` then, so links with
  * the same `speed`, `start` and `clockFrom` replay one drive on one timeline, even across an app
@@ -159,6 +174,16 @@ function parseQuery(query: URLSearchParams): Parsed {
     return { ok: false, problem: `limits must be route or none. Got "${limitsName}".` };
   if (query.has("limits") && locationName !== "route")
     return { ok: false, problem: "limits only applies to location=route." };
+  const motionName = query.get("motion") ?? "none";
+  if (motionName !== "none" && motionName !== "drive" && motionName !== "device")
+    return { ok: false, problem: `motion must be none, drive or device. Got "${motionName}".` };
+  const phoneName = query.get("phone") ?? "none";
+  const scripts = Object.keys(drives[name].timeline.lifecycle ?? {});
+  if (phoneName !== "none" && phoneName !== "device" && !scripts.includes(phoneName))
+    return {
+      ok: false,
+      problem: `phone must be none, device or one of ${scripts.join(", ")}. Got "${phoneName}".`,
+    };
   const clock = acceleratedClock(speed, clockFrom, reading);
   return {
     ok: true,
@@ -174,6 +199,11 @@ function parseQuery(query: URLSearchParams): Parsed {
           ? { from: faultAt, until: backAt }
           : null,
       codes: codesName,
+      motion: motionName,
+      phone:
+        phoneName === "device"
+          ? { kind: "device" }
+          : { kind: "script", name: phoneName === "none" ? null : phoneName },
       central: centralName,
       pick: pickName === "adapter",
       location:
@@ -219,9 +249,21 @@ export function openDevLink(url: string) {
   if (!match) return null;
   const parsed = parseQuery(new URLSearchParams(match[1] ?? ""));
   if (parsed.ok) {
-    const { drive, playhead, away, codes, location, central, pick } = parsed.replay;
+    const { drive, playhead, away, codes, location, motion, phone, central, pick } = parsed.replay;
     replaceLocationProvider(
       location.kind === "device" ? deviceLocation : createReplayLocation(drive, playhead, location),
+    );
+    replaceMotionSource(
+      motion === "device"
+        ? deviceMotion
+        : motion === "drive"
+          ? createReplayMotion(drive.motion ?? [], playhead)
+          : noMotion,
+    );
+    replaceAppLifecycle(
+      phone.kind === "device"
+        ? deviceLifecycle
+        : createReplayLifecycle(drive, playhead, phone.name),
     );
     replaceCentral(createStandInCentral({ drive, playhead, away, codes }, central));
     if (pick) void connectAdapter(standInAdapter);
