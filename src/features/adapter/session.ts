@@ -216,8 +216,8 @@ function runController(memory: AdapterMemory, central: Central): Controller {
     session: { adapter: string; protocol: CanProtocol; since: ClockTime | null };
     history: readonly Speed[];
   } | null = null;
-  /** The poll reading now, which a background read waits out, and the timer for the next one. */
-  let polling: Promise<boolean> | null = null;
+  /** The read under way and which reader runs it, and the timer for the next timed poll. */
+  let polling: { reader: "poll" | "delivery"; reading: Promise<boolean> } | null = null;
   let pollTimer: Cancel | null = null;
   /** Failed attempts since the last session became ready; drives the backoff. */
   let failures = 0;
@@ -416,19 +416,21 @@ function runController(memory: AdapterMemory, central: Central): Controller {
     if (!appActive || !pollState || polling || pollTimer) return;
     pollTimer = clock.after(delayMs, () => {
       pollTimer = null;
-      void poll(true);
+      void poll("poll");
     });
   };
 
   /**
    * Reads the live data once and publishes it, then, on screen, schedules the next poll for one
-   * second after this one started. A failed read retires the channel. A `repeat` poll that ends
-   * after the app left the screen publishes nothing, so background readings come only from
-   * `readOnce`. Answers whether it published a reading.
+   * second after this one started. A failed read retires the channel. The app's visibility
+   * decides which reader may read, so the two never both do: the timed `poll` only on screen,
+   * `delivery` (a background location delivery's one read) only away. Either one refuses while
+   * any read is under way, and a timed poll that ends after the app left publishes nothing.
+   * Answers whether it published a reading.
    */
-  const poll = async (repeat: boolean) => {
+  const poll = async (reader: "poll" | "delivery") => {
     const current = pollState;
-    if (!current || polling) return false;
+    if (!current || polling || appActive !== (reader === "poll")) return false;
     const startedAt = clock.now();
     const reading = (async () => {
       const { ch, session, history } = current;
@@ -439,7 +441,7 @@ function runController(memory: AdapterMemory, central: Central): Controller {
         return false;
       }
       sessionFailures = 0;
-      if (repeat && !appActive) return false;
+      if (reader === "poll" && !appActive) return false;
       const since = session.since ?? read.reading.receivedAt;
       const speedHistory = [...history, read.reading.speed].slice(-speedHistoryLength);
       pollState = { ch, session: { ...session, since }, history: speedHistory };
@@ -455,10 +457,10 @@ function runController(memory: AdapterMemory, central: Central): Controller {
       });
       return true;
     })();
-    polling = reading;
+    polling = { reader, reading };
     const published = await reading;
     polling = null;
-    schedulePoll(repeat && published ? pollIntervalMs - (clock.now() - startedAt) : 0);
+    schedulePoll(reader === "poll" && published ? pollIntervalMs - (clock.now() - startedAt) : 0);
     return published;
   };
 
@@ -555,7 +557,7 @@ function runController(memory: AdapterMemory, central: Central): Controller {
       session: { adapter: label, protocol: result.protocol, since: null },
       history: [],
     };
-    void poll(true);
+    void poll("poll");
     return { ok: true, protocol: result.protocol };
   };
 
@@ -775,14 +777,16 @@ function runController(memory: AdapterMemory, central: Central): Controller {
       return { ok: false, failure: { reason: "failed", error: scan.error } };
     },
     /**
-     * One read for a background location delivery, while the app is away: it waits out a poll
-     * already reading, then reads and publishes once. False on screen, where the poll runs, and
-     * without a live session.
+     * One read for a background location delivery, while the app is away. A timed poll that was
+     * reading when the app left is waited out (it publishes nothing); another delivery's read is
+     * not, so two deliveries never both read. False on screen, where the poll runs, and without a
+     * live session.
      */
     async readOnce() {
-      await polling;
-      if (appActive || !sessionLive || stopped) return false;
-      return poll(false);
+      if (polling?.reader === "delivery") return false;
+      await polling?.reading;
+      if (!sessionLive || stopped) return false;
+      return poll("delivery");
     },
     stop() {
       generation += 1;

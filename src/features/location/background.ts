@@ -4,6 +4,13 @@ import { z } from "zod";
 import { deliveredFix, permissionOf } from "./deviceLocation";
 import { backgroundLocationSupported, type DeliveredFix } from "./source";
 
+/**
+ * One background delivery's newest fix and when the platform measured it, in epoch milliseconds.
+ * A delivery can carry a fix measured well before it arrives: measured on the emulator, the first
+ * delivery after the app leaves the screen can hold one taken 30 s earlier, while it was on screen.
+ */
+export type BackgroundDelivery = { fix: DeliveredFix; measuredAt: number };
+
 /*
  * Background location updates: the phone's own location delivered to a task-manager task while
  * the app is not on screen, kept alive on Android by a location foreground service with its
@@ -84,16 +91,19 @@ const delivery = z.object({
         accuracy: z.number().nullish(),
         heading: z.number().nullish(),
       }),
+      timestamp: z.number(),
     }),
   ),
 });
 
 /**
- * The newest fix of one task delivery, or null when it carries none that is a position. The task's
+ * The newest fix of one task delivery with its measuring time, or null when it carries none that
+ * is a position. The task's
  * data is untyped, so it is parsed here once (legacy backgroundService.ts takes `locations.at(-1)`).
  */
-export function newestDeliveredFix(data: unknown): DeliveredFix | null {
+export function newestDeliveredFix(data: unknown): BackgroundDelivery | null {
   const parsed = delivery.safeParse(data);
   const newest = parsed.success ? parsed.data.locations.at(-1) : undefined;
-  return newest === undefined ? null : deliveredFix(newest.coords);
+  const fix = newest === undefined ? null : deliveredFix(newest.coords);
+  return newest === undefined || fix === null ? null : { fix, measuredAt: newest.timestamp };
 }

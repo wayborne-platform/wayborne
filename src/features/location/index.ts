@@ -11,6 +11,7 @@ export {
   tripDistance,
 } from "./geo";
 export {
+  type BackgroundDelivery,
   backgroundLocationTask,
   newestDeliveredFix,
   readBackgroundLocationPermission,
@@ -20,7 +21,6 @@ export {
 } from "./background";
 export { deviceLocation } from "./deviceLocation";
 export {
-  type DeliveredFix,
   type Fix,
   type LocationProvider,
   lookUpLimit,

@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import {
-  type DeliveredFix,
+  type BackgroundDelivery,
   newestDeliveredFix,
   reconcileBackgroundLocation,
 } from "@/features/location";
@@ -34,7 +34,7 @@ export type BackgroundRecording = {
  * while no recorder runs in this JS context. Only this feature writes it.
  */
 const useBackgroundStore = create<
-  BackgroundRecording & { deliver: ((fix: DeliveredFix) => Promise<void>) | null }
+  BackgroundRecording & { deliver: ((delivery: BackgroundDelivery) => Promise<void>) | null }
 >(() => ({ enabled: false, running: false, lastUpdate: null, deliver: null }));
 
 /** Reads background recording in a component, for example `useBackgroundRecording((b) => b.enabled)`. */
@@ -119,11 +119,11 @@ export async function handleBackgroundDelivery(data: unknown, error: unknown) {
     console.warn("Background location failed:", error);
     return;
   }
-  const fix = newestDeliveredFix(data);
-  if (fix === null) return;
+  const delivery = newestDeliveredFix(data);
+  if (delivery === null) return;
   const { deliver } = useBackgroundStore.getState();
   try {
-    await (deliver ? deliver(fix) : settleWithoutRecorder());
+    await (deliver ? deliver(delivery) : settleWithoutRecorder());
   } catch (failure) {
     console.warn("Could not record a background delivery:", failure);
   }

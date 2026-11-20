@@ -7,7 +7,7 @@ import {
   watchAdapter,
 } from "@/features/adapter";
 import {
-  type DeliveredFix,
+  type BackgroundDelivery,
   type Fix,
   lookUpLimit,
   type PostedLimit,
@@ -219,6 +219,10 @@ function run(restart: () => void, launchedInForeground: boolean): Cancel {
   let naming: "idle" | "running" | "again" = "idle";
   /** Whether the app is in the background, where JS timers stop and nothing polls the car. */
   let away = !appVisible();
+  /** The wall-clock time the app last left the screen, which a delivered fix must be measured after. */
+  let leftAt = away ? Date.now() : Number.POSITIVE_INFINITY;
+  /** The background delivery step running now, which the next one waits for. */
+  let delivering: Promise<unknown> = Promise.resolve();
   /** The limit looked up for the last background delivery's fix, which only that fix's reading uses. */
   let deliveredLimit: { position: Position; limit: PostedLimit } | null = null;
   /** Background location starting or stopping, so changes apply in order. */
@@ -477,6 +481,7 @@ function run(restart: () => void, launchedInForeground: boolean): Cancel {
    */
   const unwatchVisibility = watchAppVisibility((visible) => {
     away = !visible;
+    if (away) leftAt = Date.now();
     if (away && state.status === "recording" && !backgroundDriven())
       commit(() => decide(state, { type: "adapter-gone" }, storage.mintTripId));
     if (!away) deliveredLimit = null;
@@ -495,22 +500,29 @@ function run(restart: () => void, launchedInForeground: boolean): Cancel {
    * backgroundService.ts and utils/backgroundLocationDelivery.ts): the lifecycle check that is
    * due, then for a recording trip the delivered fix, the posted limit there, and one read of the
    * car through the adapter session, which the adapter watch records as one sample. On screen the
-   * location watch and the session's poll own the trip, so a delivery there does nothing.
+   * location watch and the session's poll own the trip, so a delivery there does nothing, and so
+   * does a fix measured before the app left, a moment they already covered. Deliveries run one at
+   * a time, in order.
    */
-  const deliver = async (delivered: DeliveredFix) => {
+  const step = async ({ fix: delivered, measuredAt }: BackgroundDelivery) => {
     const decision = decideBackgroundDelivery({
       enabled: backgroundStore.getState().enabled,
       recorderLive: true,
       state,
       now: clock.now(),
     });
-    if (decision.action !== "append" || !away || stopped) return;
+    if (decision.action !== "append" || !away || measuredAt < leftAt || stopped) return;
     commit(() => decide(state, { type: "check", now: clock.now() }, storage.mintTripId));
     if (state.status !== "recording") return;
     const fix: Fix = { ...delivered, at: clock.now() };
     latestFix = fix;
     deliveredLimit = { position: fix.position, limit: await lookUpLimit(clock, fix) };
     if (!stopped && away && (await readAdapterOnce())) noteBackgroundUpdate(storage);
+  };
+  const deliver = (delivery: BackgroundDelivery) => {
+    const next = delivering.then(() => step(delivery));
+    delivering = next.catch(() => undefined);
+    return next;
   };
   backgroundStore.setState({ deliver });
 
