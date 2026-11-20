@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { type AdapterState, type Reading, watchAdapter } from "@/features/adapter";
+import { type AdapterState, type Reading, speedInMph, watchAdapter } from "@/features/adapter";
 import {
   type Fix,
   type PostedLimit,
@@ -8,24 +8,42 @@ import {
   watchLocation,
 } from "@/features/location";
 import {
+  type AppTransition,
+  appLaunchedInForeground,
+  watchAppLifecycle,
+  watchMotion,
+} from "@/features/phone";
+import {
   type HabitTrend,
   habitTrend,
   habitTripLimit,
   type RollingScore,
   rollingScore,
   rollingWindowStart,
+  type TurningForce,
+  toTurningForce,
 } from "@/features/score";
 import { type Cancel, type Clock, type ClockTime, systemClock } from "@/lib/clock";
 import {
   type Decision,
+  type DriveEvent,
   decide,
   nextCheckAt,
+  openTripIsCurrent,
   restore,
   type TripEvent,
   type TripState,
 } from "./lifecycle";
+import {
+  freshPhoneState,
+  onReading,
+  onTransition,
+  type PhoneState,
+  rebasePhoneState,
+} from "./phoneHandling";
 import { resolvePendingPlaces } from "./places";
 import { openTripStorage, type TripSummary } from "./storage";
+import { checkTurning } from "./turning";
 
 /** How many trips the list shows, as the legacy app does. */
 export const recentTripLimit = 40;
@@ -104,13 +122,14 @@ function positionAt(reading: Reading, fix: Fix | null) {
 }
 
 /**
- * The lifecycle event an adapter state is, if any, with the reading paired with `fix` and the
- * posted limit `limitAt` gives at that position.
+ * The lifecycle event an adapter state is, if any, with the reading paired with `fix`, the
+ * posted limit `limitAt` gives at that position, and the newest motion reading's `turning` force.
  */
 function eventFor(
   adapter: AdapterState,
   fix: Fix | null,
   limitAt: (position: Position | null) => PostedLimit,
+  turning: TurningForce | null,
 ): TripEvent | null {
   switch (adapter.status) {
     case "ready": {
@@ -121,7 +140,9 @@ function eventFor(
         adapter: adapter.adapter,
         reading: adapter.reading,
         position,
+        fixAt: position === null || fix === null ? null : fix.at,
         speedLimit: limit.kind === "known" ? limit.mph : null,
+        turning,
       };
     }
     case "waiting":
@@ -139,8 +160,11 @@ function fail(message: string, retry: () => void) {
   useTripListStore.setState({ list: { status: "failed", message }, retry });
 }
 
-/** One run of the recorder over open storage, or a failed list when storage did not open. */
-function run(restart: () => void): Cancel {
+/**
+ * One run of the recorder over open storage, or a failed list when storage did not open.
+ * `launchedInForeground` is whether this run starts a process launched cold into the foreground.
+ */
+function run(restart: () => void, launchedInForeground: boolean): Cancel {
   const opened = openTripStorage();
   if (!opened.ok) {
     fail(opened.message, restart);
@@ -161,6 +185,17 @@ function run(restart: () => void): Cancel {
   /** The running location watch, with its posted limits, and the clock it runs on, while a trip records. */
   let location: { watch: ReturnType<typeof watchLocation>; clock: Clock } | null = null;
   let latestFix: Fix | null = null;
+  /** The running motion watch and the clock it stamps on, while a trip records. */
+  let motion: { stop: Cancel; clock: Clock } | null = null;
+  /** The newest motion reading's turning force during this recording, and whether it is in a turn. */
+  let latestTurning: TurningForce | null = null;
+  let inTurn = false;
+  /** The running lifecycle watch, while a trip is open. */
+  let stopLifecycle: Cancel | null = null;
+  /** The phone-handling detector's memory of the open trip. */
+  let phone: PhoneState = freshPhoneState;
+  /** Whether the open trip took a reading in this run (the legacy live recorder). */
+  let live = false;
   /** Whether a place pass runs, and whether another was asked for meanwhile. */
   let naming: "idle" | "running" | "again" = "idle";
 
@@ -221,6 +256,63 @@ function run(restart: () => void): Cancel {
       };
   };
 
+  /** Writes turns or phone events to the open trip. */
+  const recordEvents = (events: readonly DriveEvent[]) => {
+    if (events.length === 0 || state.status === "idle") return;
+    const { id } = state.trip;
+    commit(() => ({ state, writes: events.map((event) => ({ kind: "event", id, event })) }));
+  };
+
+  /**
+   * Watches motion exactly while a trip records, on the current clock. Each reading becomes the
+   * motion snapshot of the next sample and goes through the 10 Hz turning check. Starting again
+   * forgets the snapshot and any turn in progress.
+   */
+  const followMotion = () => {
+    const wanted = state.status === "recording";
+    if (motion && (!wanted || motion.clock !== clock)) {
+      motion.stop();
+      motion = null;
+      latestTurning = null;
+      inTurn = false;
+    }
+    if (wanted && !motion) {
+      const motionClock = clock;
+      motion = {
+        clock: motionClock,
+        stop: watchMotion(({ x, y }) => {
+          const force = toTurningForce(x, y);
+          latestTurning = force;
+          if (state.status !== "recording") return;
+          const step = checkTurning(inTurn, force, motionClock.now());
+          inTurn = step.inTurn;
+          if (step.turn) recordEvents([step.turn]);
+        }),
+      };
+    }
+  };
+
+  /** A lifecycle transition now, through the phone-handling detector. */
+  const onAppTransition = (transition: AppTransition) => {
+    const at = clock.now();
+    const step = onTransition(phone, transition, at, {
+      underway: state.status !== "idle" && (live || openTripIsCurrent(state.trip, at)),
+      writable: state.status === "recording",
+    });
+    phone = step.state;
+    recordEvents(step.events);
+  };
+
+  /** Watches this app's lifecycle exactly while a trip is open. */
+  const followLifecycle = () => {
+    const wanted = state.status !== "idle";
+    if (stopLifecycle && !wanted) {
+      stopLifecycle();
+      stopLifecycle = null;
+    }
+    if (wanted && !stopLifecycle) stopLifecycle = watchAppLifecycle(onAppTransition);
+  };
+
   /**
    * Names the places of ended trips in the background, one pass at a time, and shows the list
    * again when a pass stored any. Asked again mid-pass, it runs once more after.
@@ -262,30 +354,51 @@ function run(restart: () => void): Cancel {
     }
     const shown = listKey(state);
     state = decision.state;
+    if (decision.writes.some(({ kind }) => kind === "end")) {
+      phone = freshPhoneState;
+      live = false;
+    }
     armCheck();
     followLocation();
+    followMotion();
+    followLifecycle();
     if (listKey(state) !== shown) refresh();
     if (decision.writes.some(({ kind }) => kind === "end")) nameTrips();
   }
 
   const unwatch = watchAdapter((adapter, adapterClock) => {
     const clockChanged = adapterClock !== clock;
+    if (clockChanged) phone = rebasePhoneState(phone, adapterClock.now() - clock.now());
     clock = adapterClock;
     if (!restored) {
       restored = true;
       commit(() => restore(state, clock.now()));
       refresh();
       nameTrips();
+      // A cold launch into the foreground while a trip is open is the driver opening the app.
+      if (launchedInForeground && state.status !== "idle") onAppTransition("opened");
     } else if (clockChanged) {
       armCheck();
       followLocation();
+      followMotion();
     }
     const event = eventFor(
       adapter,
       latestFix,
       (position) => location?.watch.limitAt(position) ?? unknownLimit,
+      latestTurning,
     );
-    if (event) commit(() => decide(state, event, storage.mintTripId));
+    if (!event) return;
+    commit(() => decide(state, event, storage.mintTripId));
+    if (event.type !== "reading" || state.status !== "recording") return;
+    live = true;
+    const step = onReading(phone, {
+      mph: speedInMph(event.reading.speed),
+      at: event.reading.receivedAt,
+      fix: latestFix && { position: latestFix.position, at: latestFix.at },
+    });
+    phone = step.state;
+    recordEvents(step.events);
   });
 
   return () => {
@@ -293,22 +406,31 @@ function run(restart: () => void): Cancel {
     unwatch();
     cancelCheck();
     location?.watch.stop();
+    motion?.stop();
+    stopLifecycle?.();
   };
 }
 
 /**
  * Starts the one trip recorder: opens trip storage, settles the trip left open by the last run
  * (resumes it or closes it by the lifecycle rules), then follows the adapter session and records
- * every reading until the returned function stops it. It is the only writer of trips and samples,
- * and the only owner of the location watch and its posted-limit lookups, which run only while a
- * trip records. Each reading carries the latest fresh fix and the limit known there. After a trip ends, and at start, it names the start and end
+ * every reading until the returned function stops it. It is the only writer of trips, samples and
+ * trip events, and the only owner of the location watch and its posted-limit lookups and of the
+ * motion watch, which run only while a trip records, and of the lifecycle watch, which runs while
+ * a trip is open. Each reading carries the latest fresh fix, the limit known there and the newest
+ * motion reading's turning force; motion readings raise unsafe-turning records and lifecycle
+ * transitions raise phone-handling events by the legacy rules, as does a cold launch into the
+ * foreground while a trip is open. After a trip ends, and at start, it names the start and end
  * places of ended trips in the background. Call it once at app start; nothing happens on import.
  */
 export function startTripRecorder(): Cancel {
   let stop: Cancel = () => {};
+  // Only the first run starts with the launch; a retry after a storage failure does not.
+  let launched = appLaunchedInForeground();
   const start = () => {
     stop();
-    stop = run(start);
+    stop = run(start, launched);
+    launched = false;
   };
   start();
   return () => stop();

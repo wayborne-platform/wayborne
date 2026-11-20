@@ -15,6 +15,8 @@ import {
   bandOf,
   defaultSpeedingThreshold,
   isScore,
+  isTurningForce,
+  type PhoneEvent,
   type Mph,
   type Score,
   type ScoringInput,
@@ -25,9 +27,18 @@ import {
   type TripScore,
   toMph,
   toSpeedingThreshold,
+  type TurningForce,
+  type UnsafeTurn,
 } from "@/features/score";
 import { type ClockTime, isClockTime } from "@/lib/clock";
-import { isTripId, type Sample, type TripId, type TripState, type TripWrite } from "./lifecycle";
+import {
+  type DriveEvent,
+  isTripId,
+  type Sample,
+  type TripId,
+  type TripState,
+  type TripWrite,
+} from "./lifecycle";
 
 /*
  * The one owner of the on-device database. Nothing else in the app writes SQL. Every call is
@@ -132,6 +143,29 @@ const migrations = [
   // Device settings, one row per setting, each value as text. A missing row is a setting the
   // driver never changed. `speeding_threshold_mph` is the threshold trips are scored at.
   `CREATE TABLE setting (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL) STRICT;`,
+  // When each sample's position was measured (null on older samples, which then date it by the
+  // sample), and the turning force of the newest motion reading when it was taken, or null when
+  // the drive had none yet. The records that are not samples, in order per trip: standalone
+  // unsafe-turning records with their force, and phone-handling events with their own fix or
+  // none. Each ended trip's cornering habit; older rows are rescored by the formula version bump.
+  `ALTER TABLE sample ADD COLUMN fix_at INTEGER CHECK (fix_at IS NULL OR latitude IS NOT NULL);
+  ALTER TABLE sample ADD COLUMN turning_force REAL CHECK (turning_force >= 0);
+  CREATE TABLE trip_event (
+    trip_id TEXT NOT NULL REFERENCES trip (id),
+    seq INTEGER NOT NULL,
+    at INTEGER NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN
+      ('unsafe-turn', 'opened-while-driving', 'left-the-app', 'returned-to-the-app')),
+    turning_force REAL CHECK (turning_force >= 0),
+    latitude REAL CHECK (latitude BETWEEN -90 AND 90),
+    longitude REAL CHECK (longitude BETWEEN -180 AND 180),
+    CHECK ((kind = 'unsafe-turn') = (turning_force IS NOT NULL)),
+    CHECK ((latitude IS NULL) = (longitude IS NULL)),
+    CHECK (kind != 'unsafe-turn' OR latitude IS NULL),
+    PRIMARY KEY (trip_id, seq)
+  ) STRICT, WITHOUT ROWID;
+  ALTER TABLE trip_score ADD COLUMN habit_cornering TEXT
+    CHECK (habit_cornering IN ('good', 'dangerous'));`,
 ] as const;
 
 /** The setting row holding the speeding threshold trips are scored at. */
@@ -197,12 +231,17 @@ const versionRow = z.object({ user_version: z.number().int().nonnegative() });
 const idRow = z.object({ id: tripId });
 const countRow = z.object({ total: z.number().int().nonnegative() });
 const postedMph = z.custom<PostedMph>((value) => typeof value === "number" && isPostedMph(value));
+const turningForce = z.custom<TurningForce>(
+  (value) => typeof value === "number" && isTurningForce(value),
+);
 const sampleRow = z.object({
   at: clockTime,
   speed_kmh: z.number().int().nonnegative(),
   latitude: z.number().nullable(),
   longitude: z.number().nullable(),
+  fix_at: clockTime.nullable(),
   speed_limit_mph: postedMph.nullable(),
+  turning_force: turningForce.nullable(),
 });
 
 /** A stored latitude and longitude as a position. Both null is a sample without a fix. */
@@ -215,6 +254,23 @@ const positionColumns = z
     return position;
   });
 const miles = z.custom<Miles>((value) => typeof value === "number" && isMiles(value));
+
+/** A stored turn or phone event, parsed into its kind. */
+const eventRow = z
+  .object({
+    at: clockTime,
+    kind: z.enum(["unsafe-turn", "opened-while-driving", "left-the-app", "returned-to-the-app"]),
+    turning_force: turningForce.nullable(),
+    latitude: z.number().nullable(),
+    longitude: z.number().nullable(),
+  })
+  .transform((row, context): DriveEvent => {
+    if (row.kind !== "unsafe-turn")
+      return { kind: row.kind, at: row.at, position: positionColumns.parse(row) };
+    if (row.turning_force !== null) return { kind: row.kind, at: row.at, force: row.turning_force };
+    context.addIssue({ code: "custom", message: "An unsafe turn needs its force." });
+    return z.NEVER;
+  });
 
 /** The open trip's row joined with its newest sample's speed, parsed into the lifecycle state. */
 const openTripRow = z
@@ -292,6 +348,7 @@ const factsRow = z
     habit_acceleration: habitOutcome,
     habit_braking: habitOutcome,
     habit_focus: habitOutcome,
+    habit_cornering: habitOutcome,
   })
   .transform((row): StoredTripFacts => ({
     startedAt: row.started_at,
@@ -311,6 +368,7 @@ const factsRow = z
       acceleration: row.habit_acceleration,
       braking: row.habit_braking,
       focus: row.habit_focus,
+      cornering: row.habit_cornering,
     },
   }));
 
@@ -371,10 +429,9 @@ function migrate(db: SQLiteDatabase) {
 }
 
 /**
- * What a trip's score and distance are computed from, read from its samples in order: each
- * sample's OBD speed, position and posted limit, scored at `threshold`. No phone-handling
- * detection exists yet, so there are no phone events, which the score treats as the legacy
- * formulas treat a trip without them.
+ * What a trip's score and distance are computed from, read from its samples and events in order:
+ * each sample's OBD speed, position and its fix time, posted limit and motion snapshot, and each
+ * unsafe-turning record and phone event, scored at `threshold`.
  */
 function readSamples(
   db: SQLiteDatabase,
@@ -382,23 +439,37 @@ function readSamples(
   utcOffsetMinutes: number | null,
   threshold: Mph,
 ) {
-  const rows = z
-    .array(sampleRow)
-    .parse(
-      db.getAllSync(
-        "SELECT at, speed_kmh, latitude, longitude, speed_limit_mph FROM sample WHERE trip_id = ? ORDER BY seq",
-        id,
-      ),
-    );
+  const rows = z.array(sampleRow).parse(
+    db.getAllSync(
+      `SELECT at, speed_kmh, latitude, longitude, fix_at, speed_limit_mph, turning_force
+           FROM sample WHERE trip_id = ? ORDER BY seq`,
+      id,
+    ),
+  );
   const samples = rows.map((row) => ({
     at: row.at,
     speed: toMph(speedInMph({ kmh: row.speed_kmh })),
     speedLimit: row.speed_limit_mph === null ? null : toMph(row.speed_limit_mph),
     position: positionColumns.parse(row),
+    fixAt: row.fix_at,
+    turning: row.turning_force,
   }));
+  const events = z
+    .array(eventRow)
+    .parse(
+      db.getAllSync(
+        "SELECT at, kind, turning_force, latitude, longitude FROM trip_event WHERE trip_id = ? ORDER BY seq",
+        id,
+      ),
+    );
   const input = {
     samples,
-    phoneEvents: [],
+    turns: events.flatMap((event): UnsafeTurn[] =>
+      event.kind === "unsafe-turn" ? [{ at: event.at, force: event.force }] : [],
+    ),
+    phoneEvents: events.flatMap((event): PhoneEvent[] =>
+      event.kind === "unsafe-turn" ? [] : [event],
+    ),
     utcOffsetMinutes,
     speedingThreshold: threshold,
   } satisfies ScoringInput;
@@ -436,8 +507,8 @@ function storeScore(db: SQLiteDatabase, id: TripId, threshold: Mph) {
        (trip_id, formula_version, facts_version, speeding_threshold_mph, distance_miles, score,
         event_count, speeding_events, speed_control, acceleration, braking, high_speed,
         time_of_day, distraction, speeding_seconds, phone_pickups, habit_speed,
-        habit_acceleration, habit_braking, habit_focus)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        habit_acceleration, habit_braking, habit_focus, habit_cornering)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     id,
     scoreFormulaVersion,
     factsVersion,
@@ -458,6 +529,7 @@ function storeScore(db: SQLiteDatabase, id: TripId, threshold: Mph) {
     facts?.habits.acceleration ?? null,
     facts?.habits.braking ?? null,
     facts?.habits.focus ?? null,
+    facts?.habits.cornering ?? null,
   );
 }
 
@@ -563,15 +635,35 @@ function write(db: SQLiteDatabase, change: TripWrite, threshold: Mph) {
       );
       storeScore(db, change.id, threshold);
       return;
+    case "event":
+      insertEvent(db, change.id, change.event);
+      return;
   }
+}
+
+/** Appends a turn or phone event as its trip's next event. */
+function insertEvent(db: SQLiteDatabase, id: TripId, event: DriveEvent) {
+  const position = event.kind === "unsafe-turn" ? null : event.position;
+  db.runSync(
+    `INSERT INTO trip_event (trip_id, seq, at, kind, turning_force, latitude, longitude)
+     VALUES (?, (SELECT COALESCE(MAX(seq), -1) + 1 FROM trip_event WHERE trip_id = ?), ?, ?, ?, ?, ?)`,
+    id,
+    id,
+    event.at,
+    event.kind,
+    event.kind === "unsafe-turn" ? event.force : null,
+    position?.latitude ?? null,
+    position?.longitude ?? null,
+  );
 }
 
 /** Appends a sample as its trip's next sequence number. */
 function insertSample(db: SQLiteDatabase, id: TripId, sample: Sample) {
   db.runSync(
     `INSERT INTO sample
-       (trip_id, seq, at, speed_kmh, rpm, throttle_percent, latitude, longitude, speed_limit_mph)
-     VALUES (?, (SELECT COALESCE(MAX(seq), -1) + 1 FROM sample WHERE trip_id = ?), ?, ?, ?, ?, ?, ?, ?)`,
+       (trip_id, seq, at, speed_kmh, rpm, throttle_percent, latitude, longitude, fix_at,
+        speed_limit_mph, turning_force)
+     VALUES (?, (SELECT COALESCE(MAX(seq), -1) + 1 FROM sample WHERE trip_id = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     id,
     id,
     sample.at,
@@ -580,7 +672,9 @@ function insertSample(db: SQLiteDatabase, id: TripId, sample: Sample) {
     sample.throttlePercent,
     sample.position?.latitude ?? null,
     sample.position?.longitude ?? null,
+    sample.position === null ? null : sample.fixAt,
     sample.speedLimit,
+    sample.turning,
   );
 }
 
@@ -691,7 +785,8 @@ export function openTripStorage(): Stored<TripStorage> {
             db.getAllSync(
               `SELECT trip.started_at, s.score, s.speed_control, s.acceleration, s.braking,
                  s.high_speed, s.time_of_day, s.distraction, s.speeding_seconds, s.phone_pickups,
-                 s.habit_speed, s.habit_acceleration, s.habit_braking, s.habit_focus
+                 s.habit_speed, s.habit_acceleration, s.habit_braking, s.habit_focus,
+                 s.habit_cornering
                FROM trip JOIN trip_score s ON s.trip_id = trip.id
                WHERE trip.ended_at IS NOT NULL AND s.score IS NOT NULL
                  AND s.formula_version = ? AND s.speeding_threshold_mph = ?

@@ -1,5 +1,6 @@
 // The legacy trip score as pure functions: samples and context in, a typed result out.
 export { type Deduction, deductionsFor } from "./deductions";
+export { isUnsafeTurning } from "./events";
 export type { CoachingTip, Habit, HabitKey } from "./habits";
 export {
   type HabitTrend,
@@ -15,11 +16,24 @@ export {
 export {
   defaultSpeedingThreshold,
   type FactorKey,
+  type PhoneEvent,
+  type PhoneEventKind,
   type ScoringInput,
   scoreFormulaVersion,
   scoreTrip,
   type TripMetrics,
   type TripScore,
   toSpeedingThreshold,
+  type UnsafeTurn,
 } from "./scoreTrip";
-export { type Band, bandOf, isScore, type Mph, type Score, toMph } from "./units";
+export {
+  type Band,
+  bandOf,
+  isScore,
+  isTurningForce,
+  type Mph,
+  type Score,
+  toMph,
+  toTurningForce,
+  type TurningForce,
+} from "./units";
