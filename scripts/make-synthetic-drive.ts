@@ -18,6 +18,17 @@
  *   positions 0 to 59: 45 mph, so plateau A (44.7 mph) is at the limit
  *   positions 60 to 103: 50 mph, so plateau B (62.1 mph) is 12 mph over it
  *   positions 104 to 239: no known limit (the city stretch, the motorway and the stop)
+ *
+ * Motion and lifecycle sit apart from the telemetry, route and limits, and scenarios assert them:
+ *   motion: three crossings of the 4 unsafe-turning threshold where the car is slow, so every pin
+ *   of one crossing lands within the 30 ft turning cluster: one at 10 s on the pull-away
+ *   (11 km/h), and a pair at 205 and 205.8 s on the stop (21 and 16 km/h) that cluster into one
+ *   turn. Each lasts under a second, and nothing else is near either spot.
+ *   lifecycle scripts, each at half seconds so no step ties with a sample or a fix:
+ *     left-while-moving: leave at 40.5 s (72 km/h), return at 125.5 s (40 km/h), far from every
+ *       other event and 85 s apart, past the 30 s debounce
+ *     left-while-stopped: leave at 225.5 s and return at 232.5 s, both while idle
+ *     opened-while-moving: a cold launch at 125.5 s (40 km/h)
  */
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -26,6 +37,8 @@ import type {
   DriveRoute,
   DriveSample,
   DriveTimeline,
+  LifecycleStep,
+  MotionStretch,
   PostedLimitStretch,
 } from "../fixtures/drives/drive.ts";
 
@@ -155,7 +168,32 @@ const postedLimits = [
   { fromPosition: 104, toPosition: positions.length - 1, mph: null },
 ] satisfies PostedLimitStretch[];
 
-const drive = { intervalMs: 1_000, samples, route, postedLimits } satisfies DriveTimeline;
+const motion = [
+  { fromSecond: 10, untilSecond: 10.5, x: -4.62, y: 1.1 },
+  { fromSecond: 205, untilSecond: 205.4, x: 0.4, y: 5.18 },
+  { fromSecond: 205.8, untilSecond: 206.3, x: 4.41, y: -0.6 },
+] satisfies MotionStretch[];
+
+const lifecycle = {
+  "left-while-moving": [
+    { second: 40.5, transition: "left" },
+    { second: 125.5, transition: "returned" },
+  ],
+  "left-while-stopped": [
+    { second: 225.5, transition: "left" },
+    { second: 232.5, transition: "returned" },
+  ],
+  "opened-while-moving": [{ second: 125.5, transition: "opened" }],
+} satisfies Record<string, (LifecycleStep & { transition: "left" | "returned" | "opened" })[]>;
+
+const drive = {
+  intervalMs: 1_000,
+  samples,
+  route,
+  postedLimits,
+  motion,
+  lifecycle,
+} satisfies DriveTimeline;
 const file = path.resolve(import.meta.dirname, "../fixtures/drives/synthetic-commute.json");
 await writeFile(file, `${JSON.stringify(drive, null, 2)}\n`);
 console.log(
