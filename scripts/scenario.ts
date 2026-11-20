@@ -62,6 +62,10 @@ export type Driver = {
   relaunch(waitForId: string): Promise<void>;
   /** Lets `ms` pass with the app untouched, for behaviour that needs time to pass, such as a drive. */
   idle(ms: number): Promise<void>;
+  /** Sends the device to its home screen, so the app goes to the background but keeps running. */
+  goHome(): Promise<void>;
+  /** Brings the running app back to the foreground, as tapping its icon would. */
+  returnToApp(): Promise<void>;
   /** Presses the system back button, as Android's hardware back. */
   back(): Promise<void>;
   /** Scrolls down until the element with this testID is on screen. Fails the step if it never shows. */
@@ -333,6 +337,12 @@ function makeDriver(
     },
     async back() {
       await device(["back", "--system"]);
+    },
+    async goHome() {
+      await device(["home"]);
+    },
+    async returnToApp() {
+      await device(["open", app.appId]);
     },
     async scrollTo(id) {
       await device(["scroll", "down", "0.5", "--until", selector(id), "--max-passes", "12"]);

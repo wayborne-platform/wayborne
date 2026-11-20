@@ -7,16 +7,19 @@ import type { Driver } from "./scenario.ts";
  * `trips` is how many trips exist once it has started, and it must start later than every
  * earlier one, so it is the newest row: Trips counts it as soon as it opens, then its row turns
  * from "Current Trip" to "Unknown route" when the grace period runs out, and to its place-name
- * title once the recorder has named its start and end.
+ * title once the recorder has named its start and end. `phone` adds the motion and lifecycle
+ * options of the dev link, such as `&motion=drive&phone=left-while-moving`; without them the
+ * replay has no motion reading and no lifecycle change.
  */
 export async function replayDrive(
   app: Driver,
   clockAt: string,
   trips: number,
   limits: "route" | "none",
+  phone = "",
 ) {
   await app.openLink(
-    `wayborne-redo-dev://dev/scenario?drive=synthetic-commute&speed=40&clockAt=${clockAt}&limits=${limits}`,
+    `wayborne-redo-dev://dev/scenario?drive=synthetic-commute&speed=40&clockAt=${clockAt}&limits=${limits}${phone}`,
   );
   await app.waitForText("live-connection", /^Connected\./, 15_000);
   await app.press("trips-tab");

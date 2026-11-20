@@ -6,13 +6,13 @@ import type { Scenario } from "../scripts/scenario.ts";
  * only trip, so Home's rolling score is that trip's: 97, Excellent. The groups are its groups
  * (Speed 93, the rest 100), all at or above 90, so no weakest area and no tip. The trip ran from
  * about drive second 1.6 to 238, and Home rounds minutes down: 3 min (Trips rounds to 4). Its
- * habits are 1 good of 4, and one trip is under the four the trend needs. The drive replays with
+ * habits are 2 good of 5 (cornering is judged on every trip, as in the legacy app), and one trip is under the four the trend needs. The drive replays with
  * no posted limits (`limits=none`), so speed control stays 100; posted limits are covered by
  * a-drive-with-speeding-scores-lower-on-speed-and-lists-its-speeding.
  */
 export default {
   description:
-    "After one replayed drive on Wednesday at 10:00, Home shows 'Safety score 97, Excellent', 'No weak spots in your last trip.', tiles Speed 93, Smooth driving 100, Braking 100, Awareness 100, the trip under Recent trips as 'Maple Street → Harbor Road, Nov 11 · 3 min', and habits over 1 trip: building a baseline, 1 of 4 good, and each habit's bar.",
+    "After one replayed drive on Wednesday at 10:00, Home shows 'Safety score 97, Excellent', 'No weak spots in your last trip.', tiles Speed 93, Smooth driving 100, Braking 100, Awareness 100, the trip under Recent trips as 'Maple Street → Harbor Road, Nov 11 · 3 min', and habits over 1 trip: building a baseline, 2 of 5 good, and each habit's bar.",
   startsAt: "home-screen",
   steps: [
     {
@@ -43,7 +43,7 @@ export default {
       },
     },
     {
-      name: "Driving habits show the trip: building a baseline, 1 of 4 good",
+      name: "Driving habits show the trip: building a baseline, 2 of 5 good",
       run: async (app) => {
         await app.scrollTo("home-habit-column-0");
         await app.expectText("home-habits-trip-count", "1 trip");
@@ -51,7 +51,7 @@ export default {
           "home-habits-trend",
           "Building your baseline. 4 scored trips unlock a direction.",
         );
-        await app.expectText("home-habit-column-0", "11/11: 1 of 4 habits good, 25 percent.");
+        await app.expectText("home-habit-column-0", "11/11: 2 of 5 habits good, 40 percent.");
         await app.expectAbsent("home-habit-column-1");
         await app.scrollTo("home-habits-review");
         await app.expectText(
@@ -69,6 +69,10 @@ export default {
         await app.expectText(
           "home-habit-focus",
           "Focused driving: good on 1 and dangerous on 0 of 1 trips that measured it.",
+        );
+        await app.expectText(
+          "home-habit-cornering",
+          "Calm cornering: good on 1 and dangerous on 0 of 1 trips that measured it.",
         );
       },
     },

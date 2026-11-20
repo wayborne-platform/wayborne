@@ -7,7 +7,8 @@ import type { Scenario } from "../scripts/scenario.ts";
  * all morning rush hour (time of day 100 * (1 - 0.35 * 0.5), 82.5 in floating point just under
  * it, so 82, and trip 94). Each trip weighs the same: score round((97 + 87 + 94) / 3) = 93. Time
  * of day averages to round((100 + 50 + 82) / 3) = 77, so Awareness is round((77 + 100) / 2) = 89, the only group
- * under 90. With no phone pickups the tip blames late drives. The habit trend counts 3 trips.
+ * under 90. With no phone pickups the tip blames late drives. The habit trend counts 3 trips, each
+ * 2 of 5 good: every legacy sample carries a motion snapshot, so each trip is judged on cornering.
  * The drives replay with no posted limits (`limits=none`), so speed control stays 100 in each.
  */
 export default {
@@ -67,9 +68,9 @@ export default {
           "home-habits-trend",
           "Building your baseline. 4 scored trips unlock a direction.",
         );
-        await app.expectText("home-habit-column-0", "11/11: 1 of 4 habits good, 25 percent.");
-        await app.expectText("home-habit-column-1", "11/14: 1 of 4 habits good, 25 percent.");
-        await app.expectText("home-habit-column-2", "11/16: 1 of 4 habits good, 25 percent.");
+        await app.expectText("home-habit-column-0", "11/11: 2 of 5 habits good, 40 percent.");
+        await app.expectText("home-habit-column-1", "11/14: 2 of 5 habits good, 40 percent.");
+        await app.expectText("home-habit-column-2", "11/16: 2 of 5 habits good, 40 percent.");
         await app.scrollTo("home-habits-review");
         await app.expectText(
           "home-habit-speed",
@@ -78,6 +79,10 @@ export default {
         await app.expectText(
           "home-habit-focus",
           "Focused driving: good on 3 and dangerous on 0 of 3 trips that measured it.",
+        );
+        await app.expectText(
+          "home-habit-cornering",
+          "Calm cornering: good on 3 and dangerous on 0 of 3 trips that measured it.",
         );
       },
     },

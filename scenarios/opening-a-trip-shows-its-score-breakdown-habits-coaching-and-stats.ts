@@ -6,12 +6,13 @@ import type { Scenario } from "../scripts/scenario.ts";
  * control (70: 21 samples over the 50 mph limit) and high speed (86): 78. Smooth driving and
  * Braking take the mean of every sample (2.93 and 4.12 mph/s), under the 6 and 8 mph/s
  * thresholds, so both are 100 despite 3 hard accelerations and 4 hard brakes. Awareness is time of
- * day (100) with phone pickups (100, none detected yet). Habits: 4 measured, 1 good. Every number
+ * day (100) with phone pickups (100, none recorded). Habits: 5 measured, 2 good, Calm cornering
+ * among them because every legacy sample carries a motion snapshot. Every number
  * matches the legacy code run on the same samples.
  */
 export default {
   description:
-    "Open the finished 10:00 commute from Trips. The trip screen shows 'Maple Street → Harbor Road', 'Trip score 91, Excellent', 4 min, 2.7 mi and 9 events, the four factors at 78, 100, 100 and 100, habits '1 good and 3 dangerous' at 25 percent, four coaching tips, and the seven trip stats.",
+    "Open the finished 10:00 commute from Trips. The trip screen shows 'Maple Street → Harbor Road', 'Trip score 91, Excellent', 4 min, 2.7 mi and 9 events, the four factors at 78, 100, 100 and 100, habits '2 good and 3 dangerous' at 40 percent, four coaching tips, and the seven trip stats.",
   startsAt: "home-screen",
   steps: [
     {
@@ -49,16 +50,20 @@ export default {
       },
     },
     {
-      name: "Driving habits show one good and three dangerous",
+      name: "Driving habits show two good and three dangerous",
       run: async (app) => {
         await app.scrollTo("trip-habit-braking");
         await app.expectText(
           "trip-habits-summary",
-          "1 good and 3 dangerous habits, 25 percent of the 4 habits measured on this trip were good.",
+          "2 good and 3 dangerous habits, 40 percent of the 5 habits measured on this trip were good.",
         );
         await app.expectText(
           "trip-habit-focus",
           "Good habits: Focused driving. No app use recorded while driving.",
+        );
+        await app.expectText(
+          "trip-habit-cornering",
+          "Good habits: Calm cornering. No unsafe turns detected.",
         );
         await app.expectText(
           "trip-habit-speed",
