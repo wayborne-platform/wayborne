@@ -87,6 +87,8 @@ export function createReplayLocation(
   const granted = async () => ({ status: "granted" }) as const;
   return {
     source: {
+      // Its fixes run on the playhead's JS timers, which stop in the background.
+      supportsBackground: false,
       readPermission: granted,
       requestPermission: granted,
       watch(clock, onFix): Cancel {

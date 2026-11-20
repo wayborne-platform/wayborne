@@ -223,13 +223,24 @@ export function decide(state: TripState, event: TripEvent, mintId: () => TripId)
 }
 
 /**
+ * Where an open trip that no longer describes a drive in progress at `now` ends: at its last
+ * movement when it has been parked 5 minutes, else at its last reading when that is 15 minutes
+ * old. Null while the trip is current (utils/backgroundSessionPolicy.ts openSessionIsCurrent and
+ * decideBackgroundSample's close). Checked at launch and on a background delivery.
+ */
+export function staleEnd(trip: OpenTrip, now: ClockTime) {
+  const lastMovedAt = trip.lastMovedAt ?? trip.lastSampleAt;
+  if (now - lastMovedAt >= idleAfterMs) return lastMovedAt;
+  return now - trip.lastSampleAt >= staleAfterMs ? trip.lastSampleAt : null;
+}
+
+/**
  * Whether an open trip still describes a drive in progress at `now`: a reading under 15 minutes
  * old and movement under 5 (utils/backgroundSessionPolicy.ts openSessionIsCurrent). The phone
  * handling gate asks it when no reading was recorded in this run.
  */
 export function openTripIsCurrent(trip: OpenTrip, now: ClockTime) {
-  const lastMovedAt = trip.lastMovedAt ?? trip.lastSampleAt;
-  return now - trip.lastSampleAt < staleAfterMs && now - lastMovedAt < idleAfterMs;
+  return staleEnd(trip, now) === null;
 }
 
 /**
@@ -240,11 +251,8 @@ export function openTripIsCurrent(trip: OpenTrip, now: ClockTime) {
  */
 export function restore(state: TripState, now: ClockTime): Decision {
   if (state.status !== "recording") return decide(state, { type: "check", now }, refuseMint);
-  const { trip } = state;
-  const lastMovedAt = trip.lastMovedAt ?? trip.lastSampleAt;
-  const parked = now - lastMovedAt >= idleAfterMs;
-  if (parked || now - trip.lastSampleAt >= staleAfterMs)
-    return end(trip, parked ? lastMovedAt : trip.lastSampleAt);
+  const endsAt = staleEnd(state.trip, now);
+  if (endsAt !== null) return end(state.trip, endsAt);
   return chain(decide(state, { type: "adapter-gone" }, refuseMint), (dropped) =>
     decide(dropped, { type: "check", now }, refuseMint),
   );
