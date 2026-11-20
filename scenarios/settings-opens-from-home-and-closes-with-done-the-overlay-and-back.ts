@@ -43,7 +43,7 @@ export default {
         await app.back();
         await app.waitFor("home-screen");
         await app.expectAbsent("settings-screen");
-        await app.expectVisible("home-settings");
+        await app.waitFor("home-settings");
       },
     },
   ],
