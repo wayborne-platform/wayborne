@@ -51,8 +51,7 @@ function pluralize(count: number, singular: string, plural = `${singular}s`) {
  * Judges each habit the trip has telemetry for. A habit with no telemetry is left out, never
  * counted as good. `recordCount` is every record in the trip, turns and phone events included.
  * Focused driving counts every phone event, scored or not: the card informs, it does not judge.
- * Calm cornering is judged whenever a sample carries motion, so any drive with the sensor running
- * is judged on it.
+ * Calm cornering is judged on every trip with a sample (see `TripMetrics.motionSamples`).
  */
 export function habitsFor(
   metrics: TripMetrics,

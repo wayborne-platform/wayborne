@@ -215,7 +215,11 @@ export type TripMetrics = {
   appExits: number;
   /** Every phone event, scored or not, as the focused-driving habit counts them. */
   appInteractions: number;
-  /** Samples that carry a motion snapshot (legacy motionDataPoints). */
+  /**
+   * Samples that carry a motion snapshot (legacy motionDataPoints). Preserved oddity: the legacy
+   * recorder wrote a snapshot on every sample, zeros when the sensor never read, so this is every
+   * sample and the cornering habit is judged on every trip.
+   */
   motionSamples: number;
   /**
    * Distinct unsafe turns: the combined markers holding a turning pin, or when there are none,
@@ -552,7 +556,7 @@ export function scoreTrip(input: ScoringInput): TripScore {
     // Only actual exits: a return or a cold launch is not leaving (distractionPolicy.ts countAppExitEvents).
     appExits: input.phoneEvents.filter(({ kind }) => kind === "left-the-app").length,
     appInteractions: input.phoneEvents.length,
-    motionSamples: input.samples.filter(({ turning }) => turning !== null).length,
+    motionSamples: input.samples.length,
     unsafeTurns: turningMarkers > 0 ? turningMarkers : turnRuns(records),
   };
   const stretches = highSpeedStretches(records);
