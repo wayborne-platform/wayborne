@@ -80,3 +80,25 @@ export function watchAppLifecycle(onTransition: (transition: AppTransition) => v
     stop();
   };
 }
+
+/**
+ * Calls `onChange` with whether this app is on screen each time that changes, until stopped:
+ * false once it is in the background, true when it is back. Always the phone's own AppState,
+ * never a replay script, because it is what the OS goes by: measured on the Android emulator,
+ * JS timers stop while the app is in the background, except while a background location task
+ * runs. The trip recorder hands its sampling to background location by it.
+ */
+export function watchAppVisibility(onChange: (visible: boolean) => void): Cancel {
+  let visible = appVisible();
+  const subscription = AppState.addEventListener("change", (next) => {
+    if (visible === (next !== "background")) return;
+    visible = next !== "background";
+    onChange(visible);
+  });
+  return () => subscription.remove();
+}
+
+/** Whether this app is on screen now: anything but the background, as `watchAppVisibility` counts it. */
+export function appVisible() {
+  return AppState.currentState !== "background";
+}

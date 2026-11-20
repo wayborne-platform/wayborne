@@ -4,8 +4,10 @@ export {
   type AppLifecycle,
   type AppTransition,
   appLaunchedInForeground,
+  appVisible,
   deviceLifecycle,
   replaceAppLifecycle,
   watchAppLifecycle,
+  watchAppVisibility,
 } from "./lifecycle";
 export { deviceMotion, type MotionSource, replaceMotionSource, watchMotion } from "./motion";
