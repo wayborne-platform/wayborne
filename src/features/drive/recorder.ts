@@ -130,6 +130,12 @@ function listKey(state: TripState) {
 const fixFreshMs = 30_000;
 
 /**
+ * The oldest a background delivery's fix may be when it is handled. A fresh delivery arrives
+ * within about a second of its fix; one Android held back arrives a whole 30 s interval late.
+ */
+const heldFixMs = 10_000;
+
+/**
  * Where the car was for a reading: the latest fix when it came at or before the reading and is
  * at most 30 s older, else null. A repeated stale fix adds no distance, so this only decides
  * which samples carry a position.
@@ -219,8 +225,6 @@ function run(restart: () => void, launchedInForeground: boolean): Cancel {
   let naming: "idle" | "running" | "again" = "idle";
   /** Whether the app is in the background, where JS timers stop and nothing polls the car. */
   let away = !appVisible();
-  /** The wall-clock time the app last left the screen, which a delivered fix must be measured after. */
-  let leftAt = away ? Date.now() : Number.POSITIVE_INFINITY;
   /** The background delivery step running now, which the next one waits for. */
   let delivering: Promise<unknown> = Promise.resolve();
   /** The limit looked up for the last background delivery's fix, which only that fix's reading uses. */
@@ -481,7 +485,6 @@ function run(restart: () => void, launchedInForeground: boolean): Cancel {
    */
   const unwatchVisibility = watchAppVisibility((visible) => {
     away = !visible;
-    if (away) leftAt = Date.now();
     if (away && state.status === "recording" && !backgroundDriven())
       commit(() => decide(state, { type: "adapter-gone" }, storage.mintTripId));
     if (!away) deliveredLimit = null;
@@ -500,9 +503,11 @@ function run(restart: () => void, launchedInForeground: boolean): Cancel {
    * backgroundService.ts and utils/backgroundLocationDelivery.ts): the lifecycle check that is
    * due, then for a recording trip the delivered fix, the posted limit there, and one read of the
    * car through the adapter session, which the adapter watch records as one sample. On screen the
-   * location watch and the session's poll own the trip, so a delivery there does nothing, and so
-   * does a fix measured before the app left, a moment they already covered. Deliveries run one at
-   * a time, in order.
+   * location watch and the session's poll own the trip, so a delivery there does nothing. A fix
+   * measured over 10 s before it is handled records nothing either: the car is read now, and a
+   * reading must not be paired with a place the car has left. Measured on the emulator, the first
+   * wake after the app leaves brings the fix Android held back from 30 s before with the current
+   * one. Deliveries run one at a time, in order.
    */
   const step = async ({ fix: delivered, measuredAt }: BackgroundDelivery) => {
     const decision = decideBackgroundDelivery({
@@ -511,7 +516,8 @@ function run(restart: () => void, launchedInForeground: boolean): Cancel {
       state,
       now: clock.now(),
     });
-    if (decision.action !== "append" || !away || measuredAt < leftAt || stopped) return;
+    if (decision.action !== "append" || !away || Date.now() - measuredAt > heldFixMs || stopped)
+      return;
     commit(() => decide(state, { type: "check", now: clock.now() }, storage.mintTripId));
     if (state.status !== "recording") return;
     const fix: Fix = { ...delivered, at: clock.now() };

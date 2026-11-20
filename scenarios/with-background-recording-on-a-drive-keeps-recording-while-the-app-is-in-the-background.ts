@@ -52,8 +52,8 @@ function awaySamples(samples: readonly { at: number; located: boolean }[]) {
  * phone's position and each delivery measured while away records one sample with it, so the trip
  * has samples for the stretch at the delivery rate, and the drive stays one trip. Deliveries are
  * counted from the device log, where expo-task-manager notes each one it finishes ("Finished
- * task"). Measured: the first delivery after leaving can come with a second that carries a fix
- * taken before the app left, which records nothing, so samples are at most the deliveries.
+ * task"). Measured: the first wake after leaving brings, beside the current fix, one Android held
+ * back from 30 s before, which records nothing, so samples are at most the deliveries.
  */
 export default {
   description:

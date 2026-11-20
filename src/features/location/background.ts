@@ -7,7 +7,7 @@ import { backgroundLocationSupported, type DeliveredFix } from "./source";
 /**
  * One background delivery's newest fix and when the platform measured it, in epoch milliseconds.
  * A delivery can carry a fix measured well before it arrives: measured on the emulator, the first
- * delivery after the app leaves the screen can hold one taken 30 s earlier, while it was on screen.
+ * wake after the app leaves the screen brings, beside the current fix, one taken 30 s earlier.
  */
 export type BackgroundDelivery = { fix: DeliveredFix; measuredAt: number };
 
