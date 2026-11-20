@@ -44,8 +44,9 @@ export default {
           throw new Error(`Expected one trip, found ${trips.length}.`);
         if (trip.suspendedAt === null || trip.suspendedAt !== trip.lastSampleAt)
           throw new Error("The trip should be suspended at its last reading.");
-        // The app polls until the home press lands, a second or two after it was sent.
-        if (trip.lastSampleAt < leftAt || trip.lastSampleAt > leftAt + 5_000)
+        // The app polls until the home press lands, a second or two after it was sent, and the
+        // emulator's clock, which stamps the reading, drifts up to about a second from the host's.
+        if (trip.lastSampleAt < leftAt - 2_000 || trip.lastSampleAt > leftAt + 5_000)
           throw new Error("The trip should be suspended at the reading before it left.");
         if (samples.some(({ at }) => at > trip.lastSampleAt))
           throw new Error("Nothing should be recorded while the app is away.");

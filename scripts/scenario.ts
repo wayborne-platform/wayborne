@@ -741,6 +741,20 @@ async function captureEvidence(command: string, device: AgentDevice, dir: string
 }
 
 /**
+ * Stops a screen recording a dead run left open, which would make every later `record start`
+ * fail. "No active recording" is the normal answer; any other failure means this scenario could
+ * not run, with agent-device's reason.
+ */
+async function stopStaleRecording(device: AgentDevice) {
+  try {
+    await device(["record", "stop"], 180_000);
+    progress("stopped a screen recording an earlier run left open");
+  } catch (error) {
+    if (!messageOf(error).includes("no active recording")) throw error;
+  }
+}
+
+/**
  * Clears the app's data, so every run starts as a fresh install would, then opens the app through
  * the launch link, starts the recording into `video`, and waits for the first screen.
  * When the first screen never comes, the screen decides: nothing from the app, or a dev-client load
@@ -756,6 +770,7 @@ async function openApp(
 ) {
   await device(["settings", "clear-app-state", app.appId]);
   await device(["open", app.appId, app.launchUrl, "--relaunch"], 180_000);
+  await stopStaleRecording(device);
   await device(["record", "start", video]);
   onRecording();
   try {
