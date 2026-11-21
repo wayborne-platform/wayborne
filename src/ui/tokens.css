@@ -68,6 +68,7 @@
   --color-warning-strip: currentColor;
   --color-primary-track: currentColor;
   --color-map-chip: currentColor;
+  --color-hero-ink: currentColor;
 
   /* Score band fills (legacy scoreColorUtils.ts), the same in both themes. Dial arcs use them. */
   --color-band-excellent: #30b868;
@@ -83,6 +84,10 @@
   --color-band-poor-tint: #e5484d24;
   /* The dim behind the Settings menu, the same in both themes (legacy SettingsMenu.tsx). */
   --color-scrim: rgba(0, 0, 0, 0.7);
+  /* Car setup's hero art: the ground shadow under the adapter render (legacy CarSetupDiagram.tsx). */
+  --color-ground-shadow: #000000;
+  /* The faint dim behind the onboarding sheet (legacy Onboarding.tsx overlay). */
+  --color-welcome-scrim: rgba(0, 0, 0, 0.25);
   /* The lighter dim behind bottom sheets, the same in both themes (legacy AdapterSelectionModal.tsx). */
   --color-sheet-scrim: rgba(0, 0, 0, 0.62);
   /* The rule under a sheet's header (legacy DIVIDER_COLOR). */
@@ -174,8 +179,25 @@
   --text-row--line-height: 21px;
   --text-body: 15px;
   --text-body--line-height: 20px;
+  /* The onboarding subtitle (legacy Onboarding.tsx subtitle). */
+  --text-lead: 16px;
+  --text-lead--line-height: 22px;
   --text-message: 15px;
   --text-message--line-height: 22px;
+  /*
+   * Car setup (legacy CarSetupWizard.tsx): a step's title, a card's detail line, a tip's text,
+   * the error line, and the eyebrow's tracking.
+   */
+  --text-step-title: 25px;
+  --text-step-title--line-height: 30px;
+  --text-step-title--font-weight: 700;
+  --text-detail: 12px;
+  --text-detail--line-height: 19px;
+  --text-tip: 13px;
+  --text-tip--line-height: 19px;
+  --text-alert: 13px;
+  --text-alert--line-height: 20px;
+  --tracking-eyebrow: 0.7px;
   --text-caption: 13px;
   --text-caption--line-height: 18px;
   --text-small: 12px;
@@ -264,6 +286,8 @@
   --radius-panel-lg: 24px;
   /* The trip map's floating title bar (legacy MapsScreen.tsx banner). */
   --radius-map-bar: 28px;
+  /* The onboarding sheet's top corners, from before the redesign (legacy Onboarding.tsx). */
+  --radius-welcome: 28px;
 }
 
 /* Per-theme colours and shadow recipes. Uniwind picks the block that matches the system appearance. */
@@ -336,6 +360,8 @@
       --color-primary-track: #1e58d860;
       /* The trip map's attribution chip (legacy MapsScreen.tsx). */
       --color-map-chip: rgba(255, 255, 255, 0.8);
+      /* Car setup's hero line art: text-secondary in light, a lighter grey in dark (legacy CarSetupDiagram.tsx). */
+      --color-hero-ink: #576071;
 
       /* Raised: top highlight, bottom shade, faint ring, short drop, pale lift up-left. */
       --shadow-raised:
@@ -351,6 +377,8 @@
         0 8px 16px -8px rgba(28, 39, 64, 0.45);
       /* Settings' outlined buttons: a primary glow (legacy SettingsMenu.tsx, opacity 0.5, radius 5). */
       --shadow-glow: 0 0 5px rgba(30, 88, 216, 0.5);
+      /* The onboarding sheet's pre-redesign lift: the shadow colour, offset 0 -4, opacity 0.15, radius 16. */
+      --shadow-welcome: 0 -4px 16px rgba(28, 39, 64, 0.15);
     }
 
     @variant dark {
@@ -401,6 +429,7 @@
       --color-warning-strip: #fbbf2420;
       --color-primary-track: #4c8dff60;
       --color-map-chip: rgba(0, 0, 0, 0.55);
+      --color-hero-ink: #b7bfcc;
 
       --shadow-raised:
         inset 0 0 0 1px rgba(255, 255, 255, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.11),
@@ -412,6 +441,7 @@
         0 0 0 1px rgba(0, 0, 0, 0.5), 0 8px 16px -8px rgba(0, 0, 0, 0.6);
       /* The glow is stronger in dark mode (legacy opacity 0.7, radius 10). */
       --shadow-glow: 0 0 10px rgba(76, 141, 255, 0.7);
+      --shadow-welcome: 0 -4px 16px rgba(0, 0, 0, 0.15);
     }
   }
 }
@@ -435,6 +465,10 @@
 
 @utility shadow-glow {
   box-shadow: var(--shadow-glow);
+}
+
+@utility shadow-welcome {
+  box-shadow: var(--shadow-welcome);
 }
 
 /* Settings' outlined buttons (legacy SettingsMenu.tsx settingButton). */

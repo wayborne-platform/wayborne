@@ -5,8 +5,7 @@
 export type { AdapterId, BluetoothAccess, Central, ScanEnd } from "./central";
 export { isAdapterId } from "./central";
 export { describeError, problemMessage } from "./connectionCopy";
-export type { CommandError } from "./elm327";
-export type { LostProblem, Reading } from "./elmSession";
+export type { Reading } from "./elmSession";
 export { type CanProtocol, speedInMph } from "./obd";
 export type {
   CheckEngineFailure,
@@ -18,9 +17,7 @@ export type {
 } from "./obdDiagnostics";
 export {
   type AdapterState,
-  type BluetoothProblem,
   connectAdapter,
-  type Discovery,
   forgetAdapter,
   foundAdapters,
   type ListedAdapter,
