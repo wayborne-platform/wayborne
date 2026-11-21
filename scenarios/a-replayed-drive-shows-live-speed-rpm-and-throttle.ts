@@ -9,7 +9,7 @@ import type { Scenario } from "../scripts/scenario.ts";
  */
 export default {
   description:
-    "A dev link replays the synthetic commute through a virtual WiCAN. Live shows Connected, then the plateau's exact readouts: 45 mph, 2000 RPM, 20.0% throttle, no speed limit, and the speed chart.",
+    "A dev link replays the synthetic commute through a virtual WayCAN. Live shows Connected, then the plateau's exact readouts: 45 mph, 2000 RPM, 20.0% throttle, no speed limit, and the speed chart.",
   startsAt: "home-screen",
   steps: [
     {
@@ -21,7 +21,7 @@ export default {
         await app.waitFor("live-screen");
         await app.waitForText(
           "live-connection",
-          /^Connected\. Receiving live OBD data from Replay WiCAN\. Last update: .+\.$/,
+          /^Connected\. Receiving live OBD data from Replay WayCAN\. Last update: .+\.$/,
           15_000,
         );
       },

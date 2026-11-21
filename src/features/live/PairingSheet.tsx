@@ -67,7 +67,7 @@ export function PairingSheet({ visible, onClose }: { visible: boolean; onClose: 
       setConnectError(message);
       Alert.alert(
         "Could not connect",
-        `${message} Check that WiCAN uses ELM327 mode and BLE is enabled.`,
+        `${message} Check that WayCAN uses ELM327 mode and BLE is enabled.`,
       );
     }
   };
@@ -78,7 +78,7 @@ export function PairingSheet({ visible, onClose }: { visible: boolean; onClose: 
       visible={visible}
       onClose={close}
       title="Nearby adapters"
-      subtitle="Select the WiCAN installed in this vehicle."
+      subtitle="Select the WayCAN installed in this vehicle."
       closeLabel="Close adapter setup"
     >
       <View className="mb-2.5 flex-row items-center justify-between">
@@ -117,7 +117,7 @@ export function PairingSheet({ visible, onClose }: { visible: boolean; onClose: 
           <View
             testID="pairing-empty"
             accessible
-            accessibilityLabel={`${scanning ? "Looking for WiCAN" : "No adapter found"}. Turn on the vehicle. Confirm that WiCAN BLE is enabled, then scan again.`}
+            accessibilityLabel={`${scanning ? "Looking for WayCAN" : "No adapter found"}. Turn on the vehicle. Confirm that WayCAN BLE is enabled, then scan again.`}
             className="flex-1 items-center justify-center gap-2 px-4"
           >
             <Icon
@@ -125,10 +125,10 @@ export function PairingSheet({ visible, onClose }: { visible: boolean; onClose: 
               className="text-icon-dial text-text-muted"
             />
             <Text testID="pairing-empty-title" className="text-body font-semibold text-text">
-              {scanning ? "Looking for WiCAN" : "No adapter found"}
+              {scanning ? "Looking for WayCAN" : "No adapter found"}
             </Text>
             <Text className="max-w-75 text-center text-caption text-text-secondary">
-              Turn on the vehicle. Confirm that WiCAN BLE is enabled, then scan again.
+              Turn on the vehicle. Confirm that WayCAN BLE is enabled, then scan again.
             </Text>
           </View>
         ) : null}

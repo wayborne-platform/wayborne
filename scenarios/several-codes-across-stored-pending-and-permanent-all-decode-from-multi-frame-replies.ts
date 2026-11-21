@@ -2,7 +2,7 @@ import type { Driver, Scenario } from "../scripts/scenario.ts";
 
 /**
  * The virtual car with `codes=several` holds three stored codes and three pending ones, so the
- * WiCAN answers Modes 03 and 07 each with a first frame and a consecutive frame, and P0420 is also
+ * WayCAN answers Modes 03 and 07 each with a first frame and a consecutive frame, and P0420 is also
  * permanent. The sheet merges the lists into one row per code, most urgent first, then by code,
  * with the legacy notes' titles, severities and likely fixes.
  */

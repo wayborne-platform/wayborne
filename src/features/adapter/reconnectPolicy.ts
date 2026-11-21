@@ -4,7 +4,7 @@ import type { AdapterId, BluetoothAccess, FoundAdapter } from "./central";
  * How the session keeps looking for the saved adapter while the app is in the foreground, as pure
  * decisions. The session reads its facts, asks here, and acts. Rules and values are the legacy
  * app's (utils/bleReconnectPolicy.ts), which learned them from field logs: a connect requested
- * before the radio was on failed for good, and iOS handed the same WiCAN back under a new id.
+ * before the radio was on failed for good, and iOS handed the same WayCAN back under a new id.
  */
 
 /** First retry delay. Doubles per consecutive failure. */

@@ -8,7 +8,7 @@ import type { Scenario } from "../scripts/scenario.ts";
  */
 export default {
   description:
-    "A replayed drive shows Connected at 45 mph, then the adapter's link drops mid-drive and the Live panel changes to 'Waiting for Replay WiCAN' with the legacy copy.",
+    "A replayed drive shows Connected at 45 mph, then the adapter's link drops mid-drive and the Live panel changes to 'Waiting for Replay WayCAN' with the legacy copy.",
   startsAt: "home-screen",
   steps: [
     {
@@ -25,7 +25,7 @@ export default {
       run: async (app) => {
         await app.waitForText(
           "live-connection",
-          "Waiting for Replay WiCAN. Wayborne connects automatically when the adapter is powered on. Start the vehicle to begin.",
+          "Waiting for Replay WayCAN. Wayborne connects automatically when the adapter is powered on. Start the vehicle to begin.",
           30_000,
         );
       },

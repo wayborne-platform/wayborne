@@ -46,7 +46,7 @@ export type SetupResult = { ok: true; protocol: CanProtocol } | { ok: false; pro
 /**
  * Resets and configures the ELM327, then finds the car's CAN protocol: the stored one first,
  * then 6, 7, 8 and 9 in order with ATSP and 0100 (legacy wicanBleService.ts initializeElm327,
- * detectProtocolWithChannel). A refusal during setup is the adapter answering, usually a WiCAN
+ * detectProtocolWithChannel). A refusal during setup is the adapter answering, usually a WayCAN
  * not in ELM327 mode. Silence is only the adapter's fault while the link is still up, so
  * `linkDropped` is asked before blaming it. Once the adapter is configured every failure is the
  * car, usually with the ignition off, unless the channel closed under it (the link dropped).

@@ -20,7 +20,7 @@ const link = (pick: string) =>
  */
 export default {
   description:
-    "Pick the Replay WiCAN once, restart the app, and Live remembers it ('Adapter setup' and 'Retry now'). With the stand-in radio back and no adapter picked, Live connects to the saved adapter by itself and no sheet opens.",
+    "Pick the Replay WayCAN once, restart the app, and Live remembers it ('Adapter setup' and 'Retry now'). With the stand-in radio back and no adapter picked, Live connects to the saved adapter by itself and no sheet opens.",
   startsAt: "home-screen",
   steps: [
     {
@@ -46,7 +46,7 @@ export default {
         await app.openLink(link("none"));
         await app.waitForText(
           "live-connection",
-          /^Connected\. Receiving live OBD data from Replay WiCAN\./,
+          /^Connected\. Receiving live OBD data from Replay WayCAN\./,
           15_000,
         );
         await app.expectAbsent("pairing");

@@ -126,7 +126,7 @@ const config = {
       "react-native-ble-manager",
       {
         bluetoothAlwaysPermission:
-          "Allow Wayborne to connect to your WiCAN OBD-II adapter for live vehicle data.",
+          "Allow Wayborne to connect to your WayCAN OBD-II adapter for live vehicle data.",
         neverForLocation: true,
       },
     ],

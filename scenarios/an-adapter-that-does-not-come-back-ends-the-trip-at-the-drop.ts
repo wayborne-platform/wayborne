@@ -21,7 +21,7 @@ export default {
         await app.openLink(
           "wayborne-redo-dev://dev/scenario?drive=synthetic-commute&speed=20&fault=connection-drops&faultAt=182",
         );
-        await app.waitForText("live-connection", /^Waiting for Replay WiCAN\./, 40_000);
+        await app.waitForText("live-connection", /^Waiting for Replay WayCAN\./, 40_000);
       },
     },
     {

@@ -3,7 +3,7 @@ import type { Scenario } from "../scripts/scenario.ts";
 /** The stand-in radio is on but no adapter is in range (`central=nothing`). Its scan lasts 8 s at 1x. */
 export default {
   description:
-    "With no adapter in range, the pairing sheet shows 'Looking for WiCAN' while it scans, then 'No adapter found' and '0 found' with the scan stopped, and 'Troubleshoot pairing' opens 'Check the connection' with its three checks.",
+    "With no adapter in range, the pairing sheet shows 'Looking for WayCAN' while it scans, then 'No adapter found' and '0 found' with the scan stopped, and 'Troubleshoot pairing' opens 'Check the connection' with its three checks.",
   startsAt: "home-screen",
   steps: [
     {
@@ -14,7 +14,7 @@ export default {
         );
         await app.waitFor("live-connect");
         await app.press("live-connect");
-        await app.waitForText("pairing-empty-title", "Looking for WiCAN");
+        await app.waitForText("pairing-empty-title", "Looking for WayCAN");
         await app.expectText("pairing-scan-state", "Scanning");
         await app.waitForText("pairing-empty-title", "No adapter found", 20_000);
         await app.expectText("pairing-scan-state", "Scan stopped");
@@ -33,7 +33,7 @@ export default {
         );
         await app.expectText(
           "troubleshooter-adapter",
-          "02. WiCAN adapter. No active adapter. Not checked.",
+          "02. WayCAN adapter. No active adapter. Not checked.",
         );
         await app.expectText(
           "troubleshooter-protocol",

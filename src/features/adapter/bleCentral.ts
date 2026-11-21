@@ -18,7 +18,7 @@ import type { ConnectResult, DongleTransport, TransportEvents } from "./transpor
  * library hands back is parsed here, once.
  */
 
-/** The WiCAN's GATT service and its one characteristic, used for both write and notify. */
+/** The WayCAN's GATT service and its one characteristic, used for both write and notify. */
 const serviceUuid = "FEE0";
 const characteristicUuid = "FEE1";
 const scanSeconds = 8;
@@ -306,7 +306,7 @@ export function createBleCentral(): Central {
   };
 }
 
-/** The byte link to one WiCAN over its FEE1 characteristic. */
+/** The byte link to one WayCAN over its FEE1 characteristic. */
 function bleTransport(
   id: AdapterId,
   name: string,
@@ -358,7 +358,7 @@ function bleTransport(
         await loaded.retrieveServices(id, [serviceUuid]);
         if (Platform.OS === "android") {
           // Android pairs only when asked: bond if not bonded yet, then discover services again,
-          // as bonding can change them. iOS pairs through its own system prompt. The WiCAN has no PIN.
+          // as bonding can change them. iOS pairs through its own system prompt. The WayCAN has no PIN.
           const bonded = await loaded.getBondedPeripherals();
           if (!bonded.some((peripheral) => peripheral.id === id)) {
             await loaded.createBond(id);
@@ -373,7 +373,7 @@ function bleTransport(
         // Cancels a connect still pending in the OS, so it cannot land after this attempt gave up.
         await loaded.disconnect(id).catch(() => undefined);
         const message = messageOf(error);
-        console.warn(`WiCAN ${id} did not connect:`, message);
+        console.warn(`WayCAN ${id} did not connect:`, message);
         return isUnknownPeripheral(message) ? "unknown-id" : "unreachable";
       }
     },
@@ -382,7 +382,7 @@ function bleTransport(
       if (!open) return;
       void loadManager()
         .then((loaded) => loaded.write(id, serviceUuid, characteristicUuid, [...bytes]))
-        .catch((error: unknown) => console.warn("A write to the WiCAN failed:", messageOf(error)));
+        .catch((error: unknown) => console.warn("A write to the WayCAN failed:", messageOf(error)));
     },
 
     async linkUp() {

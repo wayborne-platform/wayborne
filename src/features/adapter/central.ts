@@ -55,7 +55,7 @@ export type Central = {
   /** Calls `listener` on every change of access, such as Bluetooth turned off, until cancelled. */
   watchAccess(listener: (access: BluetoothAccess) => void): Cancel;
   /**
-   * Scans 8 s for adapters that advertise the WiCAN service, calling `onFound` for every
+   * Scans 8 s for adapters that advertise the WayCAN service, calling `onFound` for every
    * advertisement heard, repeats included (their signal changes). Starting a scan stops any other.
    */
   scan(onFound: (adapter: FoundAdapter) => void): Scan;

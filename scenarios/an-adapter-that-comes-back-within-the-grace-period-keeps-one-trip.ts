@@ -32,7 +32,7 @@ export default {
       run: async (app) => {
         clockFrom = Date.now();
         await app.openLink(link("&fault=connection-drops&faultAt=60"));
-        await app.waitForText("live-connection", /^Waiting for Replay WiCAN\./, 60_000);
+        await app.waitForText("live-connection", /^Waiting for Replay WayCAN\./, 60_000);
       },
     },
     {

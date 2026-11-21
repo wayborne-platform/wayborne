@@ -1,5 +1,5 @@
 // The OBD adapter: the Bluetooth central seam, the one adapter session that finds, connects,
-// remembers and reconnects the WiCAN, and the ELM327 conversation over its link: live data, the
+// remembers and reconnects the WayCAN, and the ELM327 conversation over its link: live data, the
 // check-engine lamp and trouble codes, and the sensor support scan.
 export type { AdapterId, BluetoothAccess, Central, ScanEnd } from "./central";
 export { isAdapterId } from "./central";
