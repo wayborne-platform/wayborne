@@ -65,6 +65,8 @@
   --color-severity-low-chip: currentColor;
   --color-error-chip: currentColor;
   --color-warning-chip: currentColor;
+  --color-warning-strip: currentColor;
+  --color-primary-track: currentColor;
 
   /* Score band fills (legacy scoreColorUtils.ts), the same in both themes. Dial arcs use them. */
   --color-band-excellent: #30b868;
@@ -84,6 +86,8 @@
   --color-sheet-scrim: rgba(0, 0, 0, 0.62);
   /* The rule under a sheet's header (legacy DIVIDER_COLOR). */
   --color-sheet-rule: rgba(128, 128, 128, 0.18);
+  /* The Background Monitoring card's status box: black at 5% in both themes, as the legacy card. */
+  --color-status-well: rgba(0, 0, 0, 0.05);
 
   --shadow-*: initial;
   --inset-shadow-*: initial;
@@ -172,6 +176,8 @@
   --font-mono: monospace;
 
   /* Icon glyph sizes. Icons are font glyphs, so these are `text-*` sizes too. */
+  /* Live's background badge and the Background Monitoring card's status and warning glyphs. */
+  --text-icon-3xs: 16px;
   --text-icon-2xs: 15px;
   --text-icon-xs: 18px;
   --text-icon-sm: 20px;
@@ -190,6 +196,8 @@
   /* A segmented control's chip, inside its `rounded-tile` track. */
   --radius-chip: 8px;
   --radius-tile: 10px;
+  /* Settings' Background Monitoring card (legacy BackgroundMonitoringCard.tsx). */
+  --radius-card: 12px;
   --radius-button: 14px;
   /* The Settings menu card, which keeps its pre-redesign corners. */
   --radius-dialog: 16px;
@@ -265,6 +273,9 @@
       --color-severity-low-chip: #3dd5882e;
       --color-error-chip: #e5484d47;
       --color-warning-chip: #f59e0b47;
+      /* The Background Monitoring card's warning strip and its switch track (legacy `20` and `60` alpha). */
+      --color-warning-strip: #f59e0b20;
+      --color-primary-track: #1e58d860;
 
       /* Raised: top highlight, bottom shade, faint ring, short drop, pale lift up-left. */
       --shadow-raised:
@@ -325,6 +336,8 @@
       --color-severity-low-chip: #3dd5882e;
       --color-error-chip: #ff636947;
       --color-warning-chip: #fbbf2447;
+      --color-warning-strip: #fbbf2420;
+      --color-primary-track: #4c8dff60;
 
       --shadow-raised:
         inset 0 0 0 1px rgba(255, 255, 255, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.11),

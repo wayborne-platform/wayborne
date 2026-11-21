@@ -23,6 +23,9 @@ export type Fix = {
   at: ClockTime;
 };
 
+/** A fix as the platform delivered it, before the receiver stamps it on its clock. */
+export type DeliveredFix = Omit<Fix, "at">;
+
 /**
  * Foreground location permission as the system reports it. `denied` with `canAskAgain` false is
  * a refusal only phone Settings can lift.
@@ -35,9 +38,12 @@ export type LocationPermission =
 /**
  * Where fixes come from. The device implementation wraps `expo-location`; the development feature
  * plays a fixture's route. `watch` delivers fixes stamped on `clock` until the returned function
- * is called, and delivers none without permission.
+ * is called, and delivers none without permission. `supportsBackground` is whether background
+ * location updates are this source's fixes: true only for the device, since a replayed route
+ * runs on JS timers, which stop in the background.
  */
 type LocationSource = {
+  supportsBackground: boolean;
   readPermission(): Promise<LocationPermission>;
   requestPermission(): Promise<LocationPermission>;
   watch(clock: Clock, onFix: (fix: Fix) => void): Cancel;
@@ -172,6 +178,34 @@ export function watchLocation(clock: Clock, onFix: (fix: Fix) => void): LimitFol
       useLocationStore.setState({ limit: unknownLimit });
     },
   };
+}
+
+/**
+ * How long a background delivery waits for the posted limit before recording without one
+ * (utils/backgroundLocationDelivery.ts BACKGROUND_SPEED_LIMIT_TIMEOUT_MS).
+ */
+const backgroundLimitTimeoutMs = 2_500;
+
+/**
+ * The posted limit at one fix, from one lookup on the current provider, or unknown when it does
+ * not answer within 2.5 s of `clock`. The trip recorder asks it once per background delivery,
+ * where the 5 s follower of `watchLocation` does not run (backgroundService.ts
+ * readPostedSpeedLimit). Never rejects.
+ */
+export function lookUpLimit(clock: Clock, fix: Fix): Promise<PostedLimit> {
+  const { provider } = useLocationStore.getState();
+  return new Promise((resolve) => {
+    const cancel = clock.after(backgroundLimitTimeoutMs, () => resolve(unknownLimit));
+    void provider.speedLimits.limitAt(fix).then((limit) => {
+      cancel();
+      resolve(limit);
+    });
+  });
+}
+
+/** Whether the current provider's fixes can come from background location updates. */
+export function backgroundLocationSupported() {
+  return useLocationStore.getState().provider.source.supportsBackground;
 }
 
 /** The current provider's name for a position. The trip recorder titles trips with it. */

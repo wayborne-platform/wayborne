@@ -1,11 +1,11 @@
 import * as Location from "expo-location";
 import type { Cancel } from "@/lib/clock";
 import { isMetres, isMetresPerSecond, toPosition } from "./geo";
-import type { Fix, LocationPermission, LocationProvider } from "./source";
+import type { DeliveredFix, LocationPermission, LocationProvider } from "./source";
 import { valhallaLimits } from "./valhalla";
 
 /** The system's answer as this app's permission type. */
-function permissionOf(response: Location.LocationPermissionResponse): LocationPermission {
+export function permissionOf(response: Location.LocationPermissionResponse): LocationPermission {
   switch (response.status) {
     case Location.PermissionStatus.GRANTED:
       return { status: "granted" };
@@ -14,6 +14,28 @@ function permissionOf(response: Location.LocationPermissionResponse): LocationPe
     case Location.PermissionStatus.DENIED:
       return { status: "denied", canAskAgain: response.canAskAgain };
   }
+}
+
+/**
+ * A platform position as a fix not yet stamped on any clock, or null when its coordinates are not a
+ * position. A missing or invalid speed, accuracy or heading reads as none.
+ */
+export function deliveredFix(coords: {
+  latitude: number;
+  longitude: number;
+  speed?: number | null;
+  accuracy?: number | null;
+  heading?: number | null;
+}): DeliveredFix | null {
+  const position = toPosition(coords.latitude, coords.longitude);
+  if (position === null) return null;
+  const { speed = null, accuracy = null, heading = null } = coords;
+  return {
+    position,
+    gpsSpeed: speed !== null && isMetresPerSecond(speed) ? speed : null,
+    accuracy: accuracy !== null && isMetres(accuracy) ? accuracy : null,
+    heading,
+  };
 }
 
 /**
@@ -33,29 +55,22 @@ function placeNameFrom(address: Location.LocationGeocodedAddress | undefined) {
 }
 
 /**
- * The phone's own location through `expo-location`, in the foreground only, with the legacy
- * watch settings: one fix at once, then Balanced accuracy every 10 s or 10 m
- * (App.tsx setupLocationWatching). Failures are logged and deliver no fixes. The geocoder is the
+ * The phone's own location through `expo-location`, with the legacy foreground watch settings: one
+ * fix at once, then Balanced accuracy every 10 s or 10 m (App.tsx setupLocationWatching). It is
+ * the only source that can also deliver in the background (see `background.ts`). Failures are logged and deliver no fixes. The geocoder is the
  * platform's, as the legacy app's is, and posted limits come from the legacy Valhalla server.
  */
 export const deviceLocation: LocationProvider = {
   source: {
+    supportsBackground: true,
     readPermission: async () => permissionOf(await Location.getForegroundPermissionsAsync()),
     requestPermission: async () => permissionOf(await Location.requestForegroundPermissionsAsync()),
     watch(clock, onFix): Cancel {
       let active = true;
       let subscription: Location.LocationSubscription | null = null;
       const deliver = ({ coords }: Location.LocationObject) => {
-        const position = toPosition(coords.latitude, coords.longitude);
-        if (!active || position === null) return;
-        const fix: Fix = {
-          position,
-          gpsSpeed: coords.speed !== null && isMetresPerSecond(coords.speed) ? coords.speed : null,
-          accuracy: coords.accuracy !== null && isMetres(coords.accuracy) ? coords.accuracy : null,
-          heading: coords.heading,
-          at: clock.now(),
-        };
-        onFix(fix);
+        const fix = deliveredFix(coords);
+        if (active && fix !== null) onFix({ ...fix, at: clock.now() });
       };
       void (async () => {
         try {

@@ -1,16 +1,28 @@
 import { create } from "zustand";
-import { type AdapterState, type Reading, speedInMph, watchAdapter } from "@/features/adapter";
 import {
+  type AdapterState,
+  type Reading,
+  readAdapterOnce,
+  speedInMph,
+  watchAdapter,
+} from "@/features/adapter";
+import {
+  type BackgroundDelivery,
   type Fix,
+  lookUpLimit,
   type PostedLimit,
   type Position,
+  readBackgroundLocationPermission,
+  reconcileBackgroundLocation,
   unknownLimit,
   watchLocation,
 } from "@/features/location";
 import {
   type AppTransition,
   appLaunchedInForeground,
+  appVisible,
   watchAppLifecycle,
+  watchAppVisibility,
   watchMotion,
 } from "@/features/phone";
 import {
@@ -24,6 +36,13 @@ import {
   toTurningForce,
 } from "@/features/score";
 import { type Cancel, type Clock, type ClockTime, systemClock } from "@/lib/clock";
+import {
+  backgroundStore,
+  changeBackgroundRecording,
+  loadBackgroundRecording,
+  noteBackgroundUpdate,
+} from "./background";
+import { decideBackgroundDelivery } from "./backgroundPolicy";
 import {
   type Decision,
   type DriveEvent,
@@ -109,6 +128,12 @@ function listKey(state: TripState) {
  * three missed fixes mean the position is no longer where the car is.
  */
 const fixFreshMs = 30_000;
+
+/**
+ * The oldest a background delivery's fix may be when it is handled. A fresh delivery arrives
+ * within about a second of its fix; one Android held back arrives a whole 30 s interval late.
+ */
+const heldFixMs = 10_000;
 
 /**
  * Where the car was for a reading: the latest fix when it came at or before the reading and is
@@ -198,6 +223,22 @@ function run(restart: () => void, launchedInForeground: boolean): Cancel {
   let live = false;
   /** Whether a place pass runs, and whether another was asked for meanwhile. */
   let naming: "idle" | "running" | "again" = "idle";
+  /** Whether the app is in the background, where JS timers stop and nothing polls the car. */
+  let away = !appVisible();
+  /** The background delivery step running now, which the next one waits for. */
+  let delivering: Promise<unknown> = Promise.resolve();
+  /** The limit looked up for the last background delivery's fix, which only that fix's reading uses. */
+  let deliveredLimit: { position: Position; limit: PostedLimit } | null = null;
+  /** Background location starting or stopping, so changes apply in order. */
+  let reconciling: Promise<unknown> = Promise.resolve();
+
+  loadBackgroundRecording(storage);
+
+  /** Whether background location carries the trip now: the setting is on and the updates run. */
+  const backgroundDriven = () => {
+    const { enabled, running } = backgroundStore.getState();
+    return enabled && running;
+  };
 
   /**
    * Reads the list and the stored facts of the trips the rolling score and habit trend may count.
@@ -237,11 +278,13 @@ function run(restart: () => void, launchedInForeground: boolean): Cancel {
   };
 
   /**
-   * Watches location, and with it the posted limits, exactly while a trip records, on the current
-   * clock, and forgets the last fix when it stops, so a fix never outlives the drive it came from.
+   * Watches location, and with it the posted limits, while a trip records, on the current clock,
+   * and forgets the last fix when it stops, so a fix never outlives the drive it came from. While
+   * background location carries the trip with the app away, the watch stops and each delivery
+   * brings the fix instead, so the two never both feed the trip.
    */
   const followLocation = () => {
-    const wanted = state.status === "recording";
+    const wanted = state.status === "recording" && !(away && backgroundDriven());
     if (location && (!wanted || location.clock !== clock)) {
       location.watch.stop();
       location = null;
@@ -303,6 +346,32 @@ function run(restart: () => void, launchedInForeground: boolean): Cancel {
     recordEvents(step.events);
   };
 
+  /**
+   * Runs background location exactly while the setting is on and a trip is open (legacy
+   * backgroundLocationLifecycle.ts shouldRunBackgroundLocationTask), one change at a time. With
+   * the setting on but background permission withdrawn in phone Settings, it turns the setting
+   * off instead, as the legacy app did at launch (backgroundService.ts initializeBackgroundService).
+   * Android starts the location service only while the app is on screen, and expo-location also
+   * refuses while another activity covers it, such as the Location Accuracy dialog the first fix
+   * can raise; a start that failed is tried again when the app is next on screen.
+   */
+  const followBackground = () => {
+    reconciling = reconciling
+      .then(async () => {
+        let wanted = backgroundStore.getState().enabled && state.status !== "idle" && !stopped;
+        if (wanted && (await readBackgroundLocationPermission()).status !== "granted") {
+          changeBackgroundRecording(false);
+          wanted = false;
+        }
+        const running = await reconcileBackgroundLocation(wanted);
+        if (!stopped) backgroundStore.setState({ running });
+      })
+      .catch((error: unknown) => {
+        console.warn("Could not change background location:", error);
+        if (!stopped) backgroundStore.setState({ running: false });
+      });
+  };
+
   /** Watches this app's lifecycle exactly while a trip is open. */
   const followLifecycle = () => {
     const wanted = state.status !== "idle";
@@ -353,6 +422,7 @@ function run(restart: () => void, launchedInForeground: boolean): Cancel {
       return;
     }
     const shown = listKey(state);
+    const wasOpen = state.status !== "idle";
     state = decision.state;
     if (decision.writes.some(({ kind }) => kind === "end")) {
       phone = freshPhoneState;
@@ -362,6 +432,7 @@ function run(restart: () => void, launchedInForeground: boolean): Cancel {
     followLocation();
     followMotion();
     followLifecycle();
+    if (wasOpen !== (state.status !== "idle")) followBackground();
     if (listKey(state) !== shown) refresh();
     if (decision.writes.some(({ kind }) => kind === "end")) nameTrips();
   }
@@ -373,6 +444,7 @@ function run(restart: () => void, launchedInForeground: boolean): Cancel {
     if (!restored) {
       restored = true;
       commit(() => restore(state, clock.now()));
+      followBackground();
       refresh();
       nameTrips();
       // A cold launch into the foreground while a trip is open is the driver opening the app.
@@ -385,7 +457,11 @@ function run(restart: () => void, launchedInForeground: boolean): Cancel {
     const event = eventFor(
       adapter,
       latestFix,
-      (position) => location?.watch.limitAt(position) ?? unknownLimit,
+      (position) =>
+        location?.watch.limitAt(position) ??
+        (deliveredLimit !== null && position === deliveredLimit.position
+          ? deliveredLimit.limit
+          : unknownLimit),
       latestTurning,
     );
     if (!event) return;
@@ -401,9 +477,67 @@ function run(restart: () => void, launchedInForeground: boolean): Cancel {
     recordEvents(step.events);
   });
 
+  /**
+   * The app left the screen or came back. Leaving while a trip records without background location
+   * carrying it is the adapter going away for the trip, since nothing can poll the car until the
+   * app returns: the trip suspends at its last reading and the grace and stale rules decide what
+   * happens on return. Either way the location watch follows (see `followLocation`).
+   */
+  const unwatchVisibility = watchAppVisibility((visible) => {
+    away = !visible;
+    if (away && state.status === "recording" && !backgroundDriven())
+      commit(() => decide(state, { type: "adapter-gone" }, storage.mintTripId));
+    if (!away) deliveredLimit = null;
+    if (!away && !backgroundStore.getState().running) followBackground();
+    followLocation();
+  });
+
+  /** The setting changed: start or stop background location, and with it hand the watch over. */
+  const unwatchSetting = backgroundStore.subscribe((now, before) => {
+    if (now.enabled !== before.enabled) followBackground();
+    if (now.enabled !== before.enabled || now.running !== before.running) followLocation();
+  });
+
+  /**
+   * One background location delivery while this recorder runs, as one unit of work (legacy
+   * backgroundService.ts and utils/backgroundLocationDelivery.ts): the lifecycle check that is
+   * due, then for a recording trip the delivered fix, the posted limit there, and one read of the
+   * car through the adapter session, which the adapter watch records as one sample. On screen the
+   * location watch and the session's poll own the trip, so a delivery there does nothing. A fix
+   * measured over 10 s before it is handled records nothing either: the car is read now, and a
+   * reading must not be paired with a place the car has left. Measured on the emulator, the first
+   * wake after the app leaves brings the fix Android held back from 30 s before with the current
+   * one. Deliveries run one at a time, in order.
+   */
+  const step = async ({ fix: delivered, measuredAt }: BackgroundDelivery) => {
+    const decision = decideBackgroundDelivery({
+      enabled: backgroundStore.getState().enabled,
+      recorderLive: true,
+      state,
+      now: clock.now(),
+    });
+    if (decision.action !== "append" || !away || Date.now() - measuredAt > heldFixMs || stopped)
+      return;
+    commit(() => decide(state, { type: "check", now: clock.now() }, storage.mintTripId));
+    if (state.status !== "recording") return;
+    const fix: Fix = { ...delivered, at: clock.now() };
+    latestFix = fix;
+    deliveredLimit = { position: fix.position, limit: await lookUpLimit(clock, fix) };
+    if (!stopped && away && (await readAdapterOnce())) noteBackgroundUpdate(storage);
+  };
+  const deliver = (delivery: BackgroundDelivery) => {
+    const next = delivering.then(() => step(delivery));
+    delivering = next.catch(() => undefined);
+    return next;
+  };
+  backgroundStore.setState({ deliver });
+
   return () => {
     stopped = true;
     unwatch();
+    unwatchVisibility();
+    unwatchSetting();
+    if (backgroundStore.getState().deliver === deliver) backgroundStore.setState({ deliver: null });
     cancelCheck();
     location?.watch.stop();
     motion?.stop();
@@ -417,7 +551,10 @@ function run(restart: () => void, launchedInForeground: boolean): Cancel {
  * every reading until the returned function stops it. It is the only writer of trips, samples and
  * trip events, and the only owner of the location watch and its posted-limit lookups and of the
  * motion watch, which run only while a trip records, and of the lifecycle watch, which runs while
- * a trip is open. Each reading carries the latest fresh fix, the limit known there and the newest
+ * a trip is open, and of background location, which runs while background recording is on and a
+ * trip is open. With the app away, background location deliveries take over from the location
+ * watch and the session's poll, one read each; without it, leaving the app suspends a recording
+ * trip. Each reading carries the latest fresh fix, the limit known there and the newest
  * motion reading's turning force; motion readings raise unsafe-turning records and lifecycle
  * transitions raise phone-handling events by the legacy rules, as does a cold launch into the
  * foreground while a trip is open. After a trip ends, and at start, it names the start and end

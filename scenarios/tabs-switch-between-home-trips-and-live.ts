@@ -9,7 +9,8 @@ export default {
     {
       name: "Home is the first screen",
       run: async (app) => {
-        await app.expectVisible("home-title");
+        // The runner waits for home-screen, which mounts before its title has drawn.
+        await app.waitFor("home-title");
       },
     },
     {

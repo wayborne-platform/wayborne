@@ -1,5 +1,5 @@
 // The phone's location while a drive records, permission to read it, place names for trip titles,
-// and the posted speed limit where the phone is.
+// the posted speed limit where the phone is, and background location updates for an open trip.
 export {
   distanceBetween,
   isMetres,
@@ -10,10 +10,20 @@ export {
   toPosition,
   tripDistance,
 } from "./geo";
+export {
+  type BackgroundDelivery,
+  backgroundLocationTask,
+  newestDeliveredFix,
+  readBackgroundLocationPermission,
+  reconcileBackgroundLocation,
+  requestBackgroundLocationPermission,
+  requestServiceNotificationPermission,
+} from "./background";
 export { deviceLocation } from "./deviceLocation";
 export {
   type Fix,
   type LocationProvider,
+  lookUpLimit,
   openLocationSettings,
   placeNameOf,
   replaceLocationProvider,

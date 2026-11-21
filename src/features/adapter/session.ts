@@ -109,6 +109,7 @@ type Controller = {
   stop(): void;
   readCheckEngine(): Promise<CheckEngineRead>;
   scanSensors(): Promise<SensorScan>;
+  readOnce(): Promise<boolean>;
 };
 
 /**
@@ -190,6 +191,9 @@ function bluetoothProblem(access: BluetoothAccess): BluetoothProblem | null {
  * The tolerance rules are the legacy app's (wicanBleService.ts): a failed poll retires the
  * command channel and sets the session up again over the same link, at once the first time and
  * on the backoff after; a dropped link is reached for again at once, then on the backoff.
+ * The poll runs only while the app is on screen. Measured on the Android emulator, JS timers stop
+ * in the background and fire only inside a background location task, so a timed poll there would
+ * come in bursts; instead each background delivery asks for one read (`readOnce`).
  */
 function runController(memory: AdapterMemory, central: Central): Controller {
   const { clock } = central;
@@ -206,7 +210,15 @@ function runController(memory: AdapterMemory, central: Central): Controller {
   } | null = null;
   let channel: ReturnType<typeof createChannel> | null = null;
   let sessionLive = false;
-  let cancelPoll: Cancel = () => {};
+  /** The live session's poll: its channel, what it reports, and the speeds so far. */
+  let pollState: {
+    ch: ReturnType<typeof createChannel>;
+    session: { adapter: string; protocol: CanProtocol; since: ClockTime | null };
+    history: readonly Speed[];
+  } | null = null;
+  /** The read under way and which reader runs it, and the timer for the next timed poll. */
+  let polling: { reader: "poll" | "delivery"; reading: Promise<boolean> } | null = null;
+  let pollTimer: Cancel | null = null;
   /** Failed attempts since the last session became ready; drives the backoff. */
   let failures = 0;
   /** Polls that failed on a session set up again before any poll succeeded. */
@@ -261,9 +273,15 @@ function runController(memory: AdapterMemory, central: Central): Controller {
     scan = null;
   };
 
+  const stopPolling = () => {
+    pollTimer?.();
+    pollTimer = null;
+    pollState = null;
+  };
+
   /** Ends the session and closes the link, if any. */
   const dropLink = () => {
-    cancelPoll();
+    stopPolling();
     channel?.close();
     channel = null;
     sessionLive = false;
@@ -366,7 +384,7 @@ function runController(memory: AdapterMemory, central: Central): Controller {
    */
   const retireChannel = (ch: ReturnType<typeof createChannel>, error: CommandError) => {
     if (channel !== ch || stopped || error.kind === "closed") return;
-    cancelPoll();
+    stopPolling();
     ch.close();
     channel = null;
     sessionLive = false;
@@ -393,39 +411,57 @@ function runController(memory: AdapterMemory, central: Central): Controller {
     return sessionLive && !stopped ? channel : null;
   };
 
-  /**
-   * Polls one reading, publishes it, and schedules the next poll for one second after this one
-   * started. A failed poll retires the channel.
-   */
-  const poll = async (
-    ch: ReturnType<typeof createChannel>,
-    session: { adapter: string; protocol: CanProtocol; since: ClockTime | null },
-    history: readonly Speed[],
-  ) => {
-    const startedAt = clock.now();
-    const read = await readLiveData(ch, clock);
-    if (channel !== ch || stopped) return;
-    if (!read.ok) {
-      retireChannel(ch, read.error);
-      return;
-    }
-    sessionFailures = 0;
-    const since = session.since ?? read.reading.receivedAt;
-    const speedHistory = [...history, read.reading.speed].slice(-speedHistoryLength);
-    set({
-      state: {
-        status: "ready",
-        adapter: session.adapter,
-        protocol: session.protocol,
-        reading: read.reading,
-        speedHistory,
-        since,
-      },
+  /** Sets the next poll `delayMs` from now, unless the app is away, no session polls, or one is due. */
+  const schedulePoll = (delayMs: number) => {
+    if (!appActive || !pollState || polling || pollTimer) return;
+    pollTimer = clock.after(delayMs, () => {
+      pollTimer = null;
+      void poll("poll");
     });
-    cancelPoll = clock.after(
-      pollIntervalMs - (clock.now() - startedAt),
-      () => void poll(ch, { ...session, since }, speedHistory),
-    );
+  };
+
+  /**
+   * Reads the live data once and publishes it, then, on screen, schedules the next poll for one
+   * second after this one started. A failed read retires the channel. The app's visibility
+   * decides which reader may read, so the two never both do: the timed `poll` only on screen,
+   * `delivery` (a background location delivery's one read) only away. Either one refuses while
+   * any read is under way, and a timed poll that ends after the app left publishes nothing.
+   * Answers whether it published a reading.
+   */
+  const poll = async (reader: "poll" | "delivery") => {
+    const current = pollState;
+    if (!current || polling || appActive !== (reader === "poll")) return false;
+    const startedAt = clock.now();
+    const reading = (async () => {
+      const { ch, session, history } = current;
+      const read = await readLiveData(ch, clock);
+      if (channel !== ch || stopped) return false;
+      if (!read.ok) {
+        retireChannel(ch, read.error);
+        return false;
+      }
+      sessionFailures = 0;
+      if (reader === "poll" && !appActive) return false;
+      const since = session.since ?? read.reading.receivedAt;
+      const speedHistory = [...history, read.reading.speed].slice(-speedHistoryLength);
+      pollState = { ch, session: { ...session, since }, history: speedHistory };
+      set({
+        state: {
+          status: "ready",
+          adapter: session.adapter,
+          protocol: session.protocol,
+          reading: read.reading,
+          speedHistory,
+          since,
+        },
+      });
+      return true;
+    })();
+    polling = { reader, reading };
+    const published = await reading;
+    polling = null;
+    schedulePoll(reader === "poll" && published ? pollIntervalMs - (clock.now() - startedAt) : 0);
+    return published;
   };
 
   type AttemptResult =
@@ -516,7 +552,12 @@ function runController(memory: AdapterMemory, central: Central): Controller {
     problem = null;
     clearTimer();
     sessionLive = true;
-    void poll(ch, { adapter: label, protocol: result.protocol, since: null }, []);
+    pollState = {
+      ch,
+      session: { adapter: label, protocol: result.protocol, since: null },
+      history: [],
+    };
+    void poll("poll");
     return { ok: true, protocol: result.protocol };
   };
 
@@ -632,11 +673,14 @@ function runController(memory: AdapterMemory, central: Central): Controller {
     if (next === "active") {
       const returning = backgroundedSinceActive;
       backgroundedSinceActive = false;
+      schedulePoll(0);
       if (returning) requestReconnect();
       else scheduleReconnect();
     } else if (next === "background") {
       backgroundedSinceActive = true;
       clearTimer();
+      pollTimer?.();
+      pollTimer = null;
     }
   });
 
@@ -732,6 +776,18 @@ function runController(memory: AdapterMemory, central: Central): Controller {
       if (scan.error.kind === "timeout") retireChannel(ch, scan.error);
       return { ok: false, failure: { reason: "failed", error: scan.error } };
     },
+    /**
+     * One read for a background location delivery, while the app is away. A timed poll that was
+     * reading when the app left is waited out (it publishes nothing); another delivery's read is
+     * not, so two deliveries never both read. False on screen, where the poll runs, and without a
+     * live session.
+     */
+    async readOnce() {
+      if (polling?.reader === "delivery") return false;
+      await polling?.reading;
+      if (!sessionLive || stopped) return false;
+      return poll("delivery");
+    },
     stop() {
       generation += 1;
       clearTimer();
@@ -820,6 +876,16 @@ export function scanSensorSupport() {
     useAdapterStore.getState().controller?.scanSensors() ??
     Promise.resolve<SensorScan>({ ok: false, failure: { reason: "not-connected" } })
   );
+}
+
+/**
+ * Reads the car once through the live session and publishes the reading, for one background
+ * location delivery while the app is away. Resolves whether a reading was published; false on
+ * screen, where the session polls by itself, and without a live session. The trip recorder is
+ * the only caller.
+ */
+export function readAdapterOnce() {
+  return useAdapterStore.getState().controller?.readOnce() ?? Promise.resolve(false);
 }
 
 /** Disconnects and forgets the saved adapter, including the Android pairing. Nothing reconnects after. */

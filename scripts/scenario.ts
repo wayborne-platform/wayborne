@@ -17,7 +17,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, openSync, readdirSync } from "node:fs";
 import { copyFile, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
@@ -81,10 +81,44 @@ export type Driver = {
    */
   expectDialog(text: string, timeoutMs?: number): Promise<void>;
   /**
-   * Grants, denies or resets one of the app's permissions in the system. On Android denying or
-   * resetting a granted permission kills the app; relaunch it afterwards.
+   * Grants, denies or resets one of the app's permissions in the system; `all` is every runtime
+   * permission the app declares, background location included. On Android denying or resetting a
+   * granted permission kills the app; relaunch it afterwards.
    */
-  setPermission(action: "grant" | "deny" | "reset", permission: "location"): Promise<void>;
+  setPermission(
+    action: "grant" | "deny" | "reset",
+    permission: "location" | "notifications" | "all",
+  ): Promise<void>;
+  /**
+   * Waits up to `timeoutMs` for an element with this exact text anywhere on screen, such as a
+   * notification in the shade, which has no testID.
+   */
+  waitForLabel(text: string, timeoutMs?: number): Promise<void>;
+  /** `waitForLabel`, then taps it, such as an option on a system Settings page. */
+  pressText(text: string, timeoutMs?: number): Promise<void>;
+  /** Pulls the notification shade down from the top of the screen. `back` closes it. */
+  openNotifications(): Promise<void>;
+  /**
+   * Moves the emulator's GPS fix, through the emulator console (`adb emu geo fix`): agent-device
+   * reports success for its own location command, but Android's fix does not move.
+   */
+  setLocation(latitude: number, longitude: number): Promise<void>;
+  /** Clears the device log, so `logCount` counts from now. */
+  clearLog(): Promise<void>;
+  /** How many lines of the device log since `clearLog` contain `text`. */
+  logCount(text: string): Promise<number>;
+  /**
+   * The app's foreground services as Android lists them (`dumpsys activity services`): one entry
+   * per service running in the foreground, with its notification channel.
+   */
+  foregroundServices(): Promise<{ service: string; channel: string }[]>;
+  /** The title and text of each notification the app shows now (`dumpsys notification`). */
+  notifications(): Promise<{ title: string; text: string }[]>;
+  /**
+   * Copies the app's trip database (with its WAL) into the run folder and returns the path of the
+   * copy, for a step to count rows in with node:sqlite.
+   */
+  pullDatabase(name: string): Promise<string>;
 };
 
 /** The system appearances a scenario can put the device in. */
@@ -170,6 +204,21 @@ function at(value: unknown, ...keys: string[]): unknown {
 /** The message of anything thrown. */
 function messageOf(error: unknown) {
   return error instanceof Error ? error.message : String(error);
+}
+
+/** Runs a program and resolves its stdout as bytes, for binary output such as a database file. */
+function execBinary(program: string, args: readonly string[]): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(program, args, { cwd: repo, stdio: ["ignore", "pipe", "pipe"] });
+    const chunks: Buffer[] = [];
+    child.stdout.on("data", (chunk: Buffer) => chunks.push(chunk));
+    child.on("error", (error) => reject(new CouldNotRun(error.message)));
+    child.on("close", (code) =>
+      code === 0
+        ? resolve(Buffer.concat(chunks))
+        : reject(new CouldNotRun(`${program} ${args.join(" ")} exited ${code}.`)),
+    );
+  });
 }
 
 type Exited = { code: number | null; stdout: string; stderr: string; timedOut: boolean };
@@ -262,8 +311,16 @@ function textMatches(actual: string, expected: string | RegExp) {
 function makeDriver(
   device: AgentDevice,
   app: { appId: string; launchUrl: string },
+  adb: { path: string; serial: string; runDir: string },
   onAppearance: () => void,
 ): Driver {
+  /** Runs adb against the bound device and resolves its stdout. Anything but exit 0 could not run. */
+  const shell = async (args: readonly string[]) => {
+    const result = await exec(adb.path, ["-s", adb.serial, ...args], 60_000);
+    if (result.code !== 0)
+      throw new CouldNotRun(`adb ${args.join(" ")} exited ${result.code}: ${result.stderr.trim()}`);
+    return result.stdout;
+  };
   const selector = (id: string) => `id=${JSON.stringify(id)}`;
   /** The element's text now, or null when it is not on screen. */
   const textOf = async (id: string) => {
@@ -370,6 +427,71 @@ function makeDriver(
     async setPermission(action, permission) {
       await device(["settings", "permission", action, permission, "--app", app.appId]);
     },
+    async waitForLabel(text, timeoutMs = 10_000) {
+      await device(
+        ["wait", `label=${JSON.stringify(text)}`, String(timeoutMs)],
+        timeoutMs + 30_000,
+      );
+    },
+    async pressText(text, timeoutMs = 10_000) {
+      await this.waitForLabel(text, timeoutMs);
+      await device(["press", `label=${JSON.stringify(text)}`]);
+    },
+    async openNotifications() {
+      await device(["swipe", "640", "5", "640", "1600"]);
+      await sleep(1_000);
+    },
+    async setLocation(latitude, longitude) {
+      await shell(["emu", "geo", "fix", String(longitude), String(latitude)]);
+    },
+    async clearLog() {
+      await shell(["logcat", "-c"]);
+    },
+    async logCount(text) {
+      return (await shell(["logcat", "-d"])).split("\n").filter((line) => line.includes(text))
+        .length;
+    },
+    async foregroundServices() {
+      const dump = await shell(["shell", "dumpsys", "activity", "services", app.appId]);
+      // Each record starts "* ServiceRecord{... <package>/<class>}"; a running foreground one has
+      // "isForeground=true ... foregroundNoti=Notification(channel=<channel> ...".
+      return dump
+        .split("* ServiceRecord{")
+        .slice(1)
+        .flatMap((record) => {
+          const service = /\/([\w.$]+)/.exec(record)?.[1];
+          const channel = /isForeground=true[^\n]*channel=([^ )]+)/.exec(record)?.[1];
+          return service && channel ? [{ service, channel }] : [];
+        });
+    },
+    async notifications() {
+      const dump = await shell(["shell", "dumpsys", "notification", "--noredact"]);
+      return dump
+        .split("NotificationRecord(")
+        .slice(1)
+        .filter((record) => record.includes(`pkg=${app.appId}`))
+        .map((record) => ({
+          title: /android\.title=String \(([^)]*)\)/.exec(record)?.[1] ?? "",
+          text: /android\.text=String \(([^)]*)\)/.exec(record)?.[1] ?? "",
+        }));
+    },
+    async pullDatabase(name) {
+      const dir = path.join(adb.runDir, name);
+      await mkdir(dir, { recursive: true });
+      for (const file of ["wayborne.db", "wayborne.db-wal", "wayborne.db-shm"]) {
+        const result = await execBinary(adb.path, [
+          "-s",
+          adb.serial,
+          "exec-out",
+          "run-as",
+          app.appId,
+          "cat",
+          `files/SQLite/${file}`,
+        ]);
+        await writeFile(path.join(dir, file), result);
+      }
+      return path.join(dir, "wayborne.db");
+    },
   };
 }
 
@@ -409,6 +531,23 @@ function isScenario(value: unknown): value is Scenario {
       (step) => typeof at(step, "name") === "string" && typeof at(step, "run") === "function",
     )
   );
+}
+
+/** The SDK's adb: under ANDROID_HOME, ANDROID_SDK_ROOT or ~/Android/Sdk, as mobile-install finds it. */
+function findAdb() {
+  const adb = [
+    process.env.ANDROID_HOME,
+    process.env.ANDROID_SDK_ROOT,
+    path.join(homedir(), "Android/Sdk"),
+  ]
+    .filter((dir): dir is string => dir !== undefined && dir !== "")
+    .map((dir) => path.join(dir, "platform-tools/adb"))
+    .find((file) => existsSync(file));
+  if (adb === undefined)
+    throw new CouldNotRun(
+      "No adb under ANDROID_HOME, ANDROID_SDK_ROOT or ~/Android/Sdk. Install the Android SDK platform tools, then rerun.",
+    );
+  return adb;
 }
 
 /** The one device the agent-device command is bound to, which must be a booted Android device. */
@@ -602,6 +741,20 @@ async function captureEvidence(command: string, device: AgentDevice, dir: string
 }
 
 /**
+ * Stops a screen recording a dead run left open, which would make every later `record start`
+ * fail. "No active recording" is the normal answer; any other failure means this scenario could
+ * not run, with agent-device's reason.
+ */
+async function stopStaleRecording(device: AgentDevice) {
+  try {
+    await device(["record", "stop"], 180_000);
+    progress("stopped a screen recording an earlier run left open");
+  } catch (error) {
+    if (!messageOf(error).includes("no active recording")) throw error;
+  }
+}
+
+/**
  * Clears the app's data, so every run starts as a fresh install would, then opens the app through
  * the launch link, starts the recording into `video`, and waits for the first screen.
  * When the first screen never comes, the screen decides: nothing from the app, or a dev-client load
@@ -617,6 +770,7 @@ async function openApp(
 ) {
   await device(["settings", "clear-app-state", app.appId]);
   await device(["open", app.appId, app.launchUrl, "--relaunch"], 180_000);
+  await stopStaleRecording(device);
   await device(["record", "start", video]);
   onRecording();
   try {
@@ -653,6 +807,9 @@ type Shared = {
   command: string;
   device: AgentDevice;
   deviceName: string;
+  /** The device's adb serial, and the adb the runner found, for what agent-device cannot do. */
+  serial: string;
+  adb: string;
   app: { appId: string; launchUrl: string };
   installLog: string | null;
   metroLog: string;
@@ -692,9 +849,14 @@ async function runScenario(
     const scenario = await loadScenario(name);
     facts.description = scenario.description;
     const { command, device, app } = shared;
-    const driver = makeDriver(device, app, () => {
-      appearanceChanged = true;
-    });
+    const driver = makeDriver(
+      device,
+      app,
+      { path: shared.adb, serial: shared.serial, runDir },
+      () => {
+        appearanceChanged = true;
+      },
+    );
     const steps = [
       {
         name: `Clear app data, open the app and wait for ${scenario.startsAt}`,
@@ -846,6 +1008,8 @@ async function main() {
       command,
       device,
       deviceName: target.name,
+      serial: target.serial,
+      adb: findAdb(),
       app: { appId: app.appId, launchUrl: app.launchUrl },
       installLog: app.log,
       metroLog,

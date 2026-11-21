@@ -1,4 +1,5 @@
 import type { ExpoConfig } from "expo/config";
+import { withInfoPlist } from "expo/config-plugins";
 
 // Every ID differs from the legacy app (com.wayborne.mobile, scheme wayborne) so both install side by side.
 const variants = {
@@ -38,8 +39,25 @@ function resolveAppVariant(value = "development"): AppVariant {
 
 const variant = variants[resolveAppVariant(process.env.APP_VARIANT)];
 
+/**
+ * Takes "fetch" back out of the iOS background modes. Expo applies expo-task-manager's plugin
+ * whenever the package is installed, and it adds "fetch"; background recording needs only the
+ * "location" mode, which the expo-location plugin adds.
+ */
+function withoutBackgroundFetch<Config extends ExpoConfig>(config: Config): Config {
+  return {
+    ...config,
+    ...withInfoPlist(config, (plist) => {
+      const modes = plist.modResults.UIBackgroundModes;
+      if (Array.isArray(modes))
+        plist.modResults.UIBackgroundModes = modes.filter((mode) => mode !== "fetch");
+      return plist;
+    }),
+  };
+}
+
 /** Expo app config. Expo CLI evaluates it on every start, export and prebuild. */
-export default {
+const config = {
   name: variant.name,
   slug: "wayborne-redo",
   version: "0.1.0",
@@ -82,18 +100,23 @@ export default {
       },
     ],
     [
-      // Foreground location only: no background permission, no foreground service, no "always"
-      // string, no motion. The when-in-use string is the legacy app's (app.json).
+      // Background recording keeps an open trip sampling through background location updates:
+      // iOS gets the "location" background mode and the Always string, Android background
+      // location and the location foreground service (which adds POST_NOTIFICATIONS for its
+      // notification). Both strings are the legacy app's (app.json). expo-task-manager's own
+      // plugin is left out on purpose: it adds the "fetch" background mode, which nothing uses.
       "expo-location",
       {
         locationWhenInUsePermission:
           "Allow Wayborne to use your location while the app is open to log trips, estimate speed, and show route context.",
-        locationAlwaysAndWhenInUsePermission: false,
+        locationAlwaysAndWhenInUsePermission:
+          "Allow Wayborne to use background location only when background monitoring is enabled so trips can continue logging while the app is not open.",
         locationAlwaysPermission: false,
         motionUsagePermission: false,
         locationFullAccuracyPermission: false,
-        isAndroidBackgroundLocationEnabled: false,
-        isAndroidForegroundServiceEnabled: false,
+        isIosBackgroundLocationEnabled: true,
+        isAndroidBackgroundLocationEnabled: true,
+        isAndroidForegroundServiceEnabled: true,
       },
     ],
     [
@@ -113,3 +136,5 @@ export default {
     reactCompiler: true,
   },
 } satisfies ExpoConfig;
+
+export default withoutBackgroundFetch(config);

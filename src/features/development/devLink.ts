@@ -5,7 +5,7 @@ import {
   type SensorScan,
   scanSensorSupport,
 } from "@/features/adapter";
-import { deviceLocation, replaceLocationProvider } from "@/features/location";
+import { deviceLocation, replaceLocationProvider, unknownLimit } from "@/features/location";
 import {
   deviceLifecycle,
   deviceMotion,
@@ -33,7 +33,7 @@ type Replay = {
   playhead: Playhead;
   away: { from: number; until: number } | null;
   codes: CarCodesName;
-  location: LocationReplay | { kind: "device" };
+  location: LocationReplay | { kind: "device"; limits: "route" | "none" };
   motion: "none" | "drive" | "device";
   phone: { kind: "script"; name: string | null } | { kind: "device" };
   central: StandInBehaviour;
@@ -89,8 +89,9 @@ function localTimeParam(query: URLSearchParams) {
  * (default 0), `fault=<connection-drops|location-stops>&faultAt=<drive second>`,
  * `location=<route|none|device>` (default route: the phone follows the drive's route; none: it
  * never gets a fix; device: the phone's own location, place names and Valhalla limits, which
- * needs the network), `limits=<route|none>` (default route: the fixture's posted limits along the
- * route; none: no limit is ever known; only with location=route), `clockFrom=<epoch ms>`, and
+ * needs the network, and the only one background location updates can deliver),
+ * `limits=<route|none>` (default route: the fixture's posted limits along the route, or Valhalla's
+ * with location=device; none: no limit is ever known), `clockFrom=<epoch ms>`, and
  * `clockAt=<local YYYY-MM-DDTHH:mm>`.
  * `connection-drops` takes the adapter out of reach at `faultAt`, for good or until
  * `backAt=<drive second>`; `location-stops` delivers no fix from `faultAt` on.
@@ -172,8 +173,8 @@ function parseQuery(query: URLSearchParams): Parsed {
   const limitsName = query.get("limits") ?? "route";
   if (limitsName !== "route" && limitsName !== "none")
     return { ok: false, problem: `limits must be route or none. Got "${limitsName}".` };
-  if (query.has("limits") && locationName !== "route")
-    return { ok: false, problem: "limits only applies to location=route." };
+  if (query.has("limits") && locationName === "none")
+    return { ok: false, problem: "limits does not apply to location=none." };
   const motionName = query.get("motion") ?? "none";
   if (motionName !== "none" && motionName !== "drive" && motionName !== "device")
     return { ok: false, problem: `motion must be none, drive or device. Got "${motionName}".` };
@@ -213,7 +214,9 @@ function parseQuery(query: URLSearchParams): Parsed {
               stopsAtSecond: faultName === "location-stops" ? faultAt : null,
               limits: limitsName,
             }
-          : { kind: locationName },
+          : locationName === "device"
+            ? { kind: "device", limits: limitsName }
+            : { kind: "none" },
     },
   };
 }
@@ -251,7 +254,11 @@ export function openDevLink(url: string) {
   if (parsed.ok) {
     const { drive, playhead, away, codes, location, motion, phone, central, pick } = parsed.replay;
     replaceLocationProvider(
-      location.kind === "device" ? deviceLocation : createReplayLocation(drive, playhead, location),
+      location.kind === "device"
+        ? location.limits === "none"
+          ? { ...deviceLocation, speedLimits: { limitAt: async () => unknownLimit } }
+          : deviceLocation
+        : createReplayLocation(drive, playhead, location),
     );
     replaceMotionSource(
       motion === "device"

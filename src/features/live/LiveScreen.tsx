@@ -1,5 +1,5 @@
 import { type ReactNode, useState } from "react";
-import { Text, View } from "react-native";
+import { Alert, Text, View } from "react-native";
 import {
   type AdapterState,
   type Reading,
@@ -9,7 +9,11 @@ import {
   useAdapter,
 } from "@/features/adapter";
 import { CheckEngineCard } from "@/features/diagnostics";
+import { useBackgroundRecording } from "@/features/drive";
 import { type PostedLimit, useSpeedLimit } from "@/features/location";
+import { turnOffBackgroundRecording, turnOnBackgroundRecording } from "@/features/settings";
+import { HeaderIconButton } from "@/ui/HeaderIconButton";
+import { Icon } from "@/ui/Icon";
 import { PillButton } from "@/ui/PillButton";
 import { ReadoutGrid } from "@/ui/ReadoutGrid";
 import { Screen, ScreenTitle } from "@/ui/Screen";
@@ -43,8 +47,9 @@ function speedVersusLimit(speedMph: number, limit: PostedLimit) {
  * only the session's actions: the location permission card while location is off, the check
  * engine alert while the last check found the lamp on, the connection panel in every state with "Retry now" and "Connect adapter" (or "Adapter setup")
  * while no data flows, the setup steps while nothing is connected, the pairing sheet, and the
- * readouts and speed chart, against the limit while one is known, while readings arrive.
- * Rendered by the `app/live.tsx` route.
+ * readouts and speed chart, against the limit while one is known, while readings arrive. The
+ * header has the background logging button, and the "Background logging on" badge under the
+ * title while background recording is on. Rendered by the `app/live.tsx` route.
  */
 export function LiveScreen() {
   const state = useAdapter((adapter) => adapter.state);
@@ -58,9 +63,7 @@ export function LiveScreen() {
   const disconnected = state.status === "disconnected" || state.status === "unavailable";
   return (
     <Screen testID="live-screen">
-      <View className="mb-4 pt-2">
-        <ScreenTitle testID="live-title">Live</ScreenTitle>
-      </View>
+      <LiveHeader />
       <LocationCard />
       <CheckEngineCard />
       <ConnectionPanel
@@ -111,6 +114,83 @@ export function LiveScreen() {
         </>
       ) : null}
     </Screen>
+  );
+}
+
+/**
+ * Turns background recording on after the legacy Live confirmation, then reports the outcome in
+ * an alert with the legacy Live copy (screens/LiveScreen.tsx handleBackgroundToggle).
+ */
+function confirmBackgroundOn() {
+  Alert.alert(
+    "Enable Background Monitoring",
+    "Wayborne can keep trip logging active when you switch apps if background permissions are allowed. Keep the paired WiCAN in range. This may affect battery life.",
+    [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Enable",
+        onPress: () =>
+          void turnOnBackgroundRecording().then((result) =>
+            result.ok
+              ? Alert.alert(
+                  "Background Monitoring Enabled",
+                  "Wayborne will collect BLE vehicle data when available and use GPS when the adapter cannot respond.",
+                )
+              : Alert.alert("Background Monitoring Failed", result.message),
+          ),
+      },
+    ],
+  );
+}
+
+/** Turns background recording off at once, and says so with the legacy Live copy. */
+function turnBackgroundOff() {
+  const result = turnOffBackgroundRecording();
+  if (result.ok)
+    Alert.alert(
+      "Background Monitoring Disabled",
+      "Wayborne will only collect trip data while the app is open.",
+    );
+  else Alert.alert("Background Monitoring Failed", result.message);
+}
+
+/**
+ * Live's title with the legacy badge under it while background recording is on, and the
+ * background logging button: `cloud-check` in success colour to turn it off, `cloud-off-outline`
+ * in secondary text to turn it on.
+ */
+function LiveHeader() {
+  const background = useBackgroundRecording((recording) => recording.enabled);
+  return (
+    <View className="-mr-0.75 mb-4 flex-row items-start justify-between gap-2 pt-2">
+      <View className="min-w-0 flex-1">
+        <ScreenTitle testID="live-title">Live</ScreenTitle>
+        {background ? (
+          <View
+            testID="live-background-badge"
+            accessible
+            accessibilityLabel="Background logging on"
+            className="mt-0.5 flex-row items-center gap-1"
+          >
+            <Icon name="cloud-check" className="text-icon-3xs text-success-text" />
+            <Text className="text-caption font-semibold text-success-text">
+              Background logging on
+            </Text>
+          </View>
+        ) : null}
+      </View>
+      <View className="flex-row items-center">
+        <HeaderIconButton
+          testID="live-background"
+          icon={background ? "cloud-check" : "cloud-off-outline"}
+          tone={background ? "success" : "muted"}
+          accessibilityLabel={
+            background ? "Turn off background logging" : "Turn on background logging"
+          }
+          onPress={background ? turnBackgroundOff : confirmBackgroundOn}
+        />
+      </View>
+    </View>
   );
 }
 

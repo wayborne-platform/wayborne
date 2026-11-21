@@ -21,6 +21,7 @@ export {
   type Discovery,
   forgetAdapter,
   type ListedAdapter,
+  readAdapterOnce,
   readCheckEngine,
   replaceCentral,
   retryAdapter,

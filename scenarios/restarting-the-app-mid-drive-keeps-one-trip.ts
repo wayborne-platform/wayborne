@@ -93,6 +93,9 @@ export default {
           "trip-factor-awareness-summary",
           /^\d+ deductions?\. -\d+(\.\d+)? points$/,
         );
+        // Closed again: in a weekday rush hour every record adds a deduction row, hundreds of
+        // them, which would push the habits past the scroll's reach.
+        await app.press("trip-factor-awareness");
         await app.scrollTo("trip-habit-focus");
         await app.expectText(
           "trip-habit-focus",
