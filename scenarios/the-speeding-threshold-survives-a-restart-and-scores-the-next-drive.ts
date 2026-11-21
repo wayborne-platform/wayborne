@@ -45,7 +45,8 @@ export default {
     {
       name: "Its trip screen shows the score at 13 mph",
       run: async (app) => {
-        await app.press("home-recent-trip-0");
+        await app.press("trips-tab");
+        await app.press("trips-row-0");
         await app.waitForText("trip-score-dial", "Trip score 97, Excellent");
         await app.expectText("trip-quick-stats-events", "Events 2");
         await app.expectText("trip-factor-speed", "Speed score 93. Show score deductions.");
