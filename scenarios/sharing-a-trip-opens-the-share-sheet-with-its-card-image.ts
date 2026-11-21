@@ -5,7 +5,7 @@ import type { Scenario } from "../scripts/scenario.ts";
 /**
  * "Share" on the Wednesday 10:00 commute's trip screen draws the legacy trip card off screen,
  * captures it, and opens the real share sheet, which reads "Sharing image". The capture is the
- * PNG view-shot leaves in the app's cache; on Android the legacy scale is 1, so it is 1080 by
+ * PNG view-shot leaves in the app's internal or external cache; on Android the legacy scale is 1, so it is 1080 by
  * 1350 pixels (the 360 by 450 card at 3x). The run folder keeps it as `share-card.png` to look at.
  */
 export default {
@@ -37,13 +37,25 @@ export default {
     {
       name: "The shared image is a 1080 by 1350 PNG",
       run: async (app) => {
-        const captures = (await app.listAppFiles("cache")).filter(
-          (file) => file.startsWith("ReactNative-snapshot-image") && file.endsWith(".png"),
-        );
+        // view-shot writes to whichever of the internal and external cache has more free space,
+        // and on the emulator both sit on one partition, so either may hold it.
+        const captures = (
+          await Promise.all(
+            (["cache", "external-cache"] as const).map(async (folder) =>
+              (await app.listAppFiles(folder)).map((file) => `${folder}/${file}`),
+            ),
+          )
+        )
+          .flat()
+          .filter(
+            (file) =>
+              file.split("/").at(-1)?.startsWith("ReactNative-snapshot-image") === true &&
+              file.endsWith(".png"),
+          );
         const [capture, ...others] = captures;
         if (capture === undefined || others.length > 0)
           throw new Error(`Expected one captured image, found ${JSON.stringify(captures)}.`);
-        const png = await readFile(await app.pullAppFile(`cache/${capture}`, "share-card.png"));
+        const png = await readFile(await app.pullAppFile(capture, "share-card.png"));
         // A PNG's IHDR chunk holds the width and height, big-endian, at bytes 16 and 20.
         const signature = png.subarray(1, 4).toString("ascii");
         const size = `${png.readUInt32BE(16)} by ${png.readUInt32BE(20)}`;
