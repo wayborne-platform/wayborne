@@ -138,7 +138,10 @@ export type Driver = {
    * folder, where the system document picker finds it.
    */
   pushText(name: string, text: string, to: "app-documents" | "downloads"): Promise<void>;
-  /** Clears the app's data as a fresh install would, opens it again, and waits for this testID. */
+  /**
+   * Clears the app's data as a fresh install would, opens it again, meets first run as the
+   * scenario does (see `Scenario.firstRun`), and waits for this testID.
+   */
   clearAppData(waitForId: string): Promise<void>;
   /**
    * In the system document picker, waits up to `timeoutMs` for the file with this exact name and
@@ -158,8 +161,18 @@ export type Scenario = {
   description: string;
   /** testID of the first screen. The runner opens the app and waits for it before step 1. */
   startsAt: string;
+  /**
+   * How a cleared app meets first run. `done` (the default) finishes it before step 1 through the
+   * development build's `dev/first-run-done` link, as a driver who accepted onboarding and
+   * finished car setup would have, so the app opens on the tabs. `shown` leaves the new install's
+   * onboarding up, for scenarios of first run itself.
+   */
+  firstRun?: FirstRun;
   steps: readonly { name: string; run: (app: Driver) => Promise<void> }[];
 };
+
+/** How a scenario meets first run: finished before it starts, or shown. */
+type FirstRun = "done" | "shown";
 
 /** A step that finished. `screenshot` is the file taken right after it, relative to the run folder. */
 export type PassedStep = { name: string; durationMs: number; screenshot: string };
@@ -331,13 +344,23 @@ function textMatches(actual: string, expected: string | RegExp) {
 }
 
 /**
+ * The link that finishes first run in a development build (see openDevLink), on the scheme the
+ * launch link uses.
+ */
+function firstRunDoneLink(launchUrl: string) {
+  return `${new URL(launchUrl).protocol}//dev/first-run-done`;
+}
+
+/**
  * The driver a scenario's steps receive. Selectors are always testIDs. `app` is the app links
- * open in and the link it launches with. `onAppearance` runs before each appearance change.
+ * open in and the link it launches with. `firstRun` is how a cleared app meets first run.
+ * `onAppearance` runs before each appearance change.
  */
 function makeDriver(
   device: AgentDevice,
   app: { appId: string; launchUrl: string },
   adb: { path: string; serial: string; runDir: string },
+  firstRun: FirstRun,
   onAppearance: () => void,
 ): Driver {
   /** Runs adb against the bound device and resolves its stdout. Anything but exit 0 could not run. */
@@ -591,7 +614,10 @@ function makeDriver(
     },
     async clearAppData(waitForId) {
       await device(["settings", "clear-app-state", app.appId]);
-      await this.relaunch(waitForId);
+      if (firstRun === "shown") return this.relaunch(waitForId);
+      await this.relaunch("onboarding");
+      await this.openLink(firstRunDoneLink(app.launchUrl));
+      await this.waitFor(waitForId, 30_000);
     },
     async pickFile(name, timeoutMs = 15_000) {
       await this.waitForLabel(name, timeoutMs);
@@ -647,9 +673,11 @@ async function loadScenario(name: string): Promise<Scenario> {
 /** Runtime check of a scenario module's default export. The compiler already checks scenarios with `satisfies Scenario`. */
 function isScenario(value: unknown): value is Scenario {
   const steps = at(value, "steps");
+  const firstRun = at(value, "firstRun");
   return (
     typeof at(value, "description") === "string" &&
     typeof at(value, "startsAt") === "string" &&
+    (firstRun === undefined || firstRun === "done" || firstRun === "shown") &&
     Array.isArray(steps) &&
     steps.every(
       (step) => typeof at(step, "name") === "string" && typeof at(step, "run") === "function",
@@ -890,7 +918,9 @@ async function resetDevice(device: AgentDevice) {
 
 /**
  * Clears the app's data, so every run starts as a fresh install would, then opens the app through
- * the launch link, starts the recording into `video`, and waits for the first screen.
+ * the launch link, starts the recording into `video`, and waits for the first screen. With
+ * `firstRun` done that is onboarding, and the dev link that finishes first run then opens the tabs
+ * before the wait for `startsAt`.
  * When the first screen never comes, the screen decides: another app or a system surface in
  * front, or the app in front with nothing of its own drawn or a dev-client load error, could not
  * run, and the reason names what was on screen; anything else is the app's own behaviour (failed).
@@ -900,6 +930,7 @@ async function openApp(
   driver: Driver,
   app: { appId: string; launchUrl: string },
   startsAt: string,
+  firstRun: FirstRun,
   video: string,
   onRecording: () => void,
 ) {
@@ -910,7 +941,7 @@ async function openApp(
   await device(["record", "start", video]);
   onRecording();
   try {
-    await driver.waitFor(startsAt, 60_000);
+    await driver.waitFor(firstRun === "done" ? "onboarding" : startsAt, 60_000);
   } catch (error) {
     if (error instanceof CouldNotRun) throw error;
     const nodes = at(await device(["snapshot", "--force-full"]), "nodes");
@@ -950,6 +981,9 @@ async function openApp(
       );
     throw error;
   }
+  if (firstRun === "shown") return;
+  await driver.openLink(firstRunDoneLink(app.launchUrl));
+  await driver.waitFor(startsAt, 30_000);
 }
 
 /** What every scenario of one invocation shares: the device, the installed app, and the logs of their setup. */
@@ -999,21 +1033,34 @@ async function runScenario(
     const scenario = await loadScenario(name);
     facts.description = scenario.description;
     const { command, device, app } = shared;
+    const firstRun = scenario.firstRun ?? "done";
     const driver = makeDriver(
       device,
       app,
       { path: shared.adb, serial: shared.serial, runDir },
+      firstRun,
       () => {
         appearanceChanged = true;
       },
     );
     const steps = [
       {
-        name: `Clear app data, open the app and wait for ${scenario.startsAt}`,
+        name:
+          firstRun === "done"
+            ? `Clear app data, open the app, finish first run and wait for ${scenario.startsAt}`
+            : `Clear app data, open the app and wait for ${scenario.startsAt}`,
         run: () =>
-          openApp(device, driver, app, scenario.startsAt, path.join(runDir, "video.mp4"), () => {
-            recording = true;
-          }),
+          openApp(
+            device,
+            driver,
+            app,
+            scenario.startsAt,
+            firstRun,
+            path.join(runDir, "video.mp4"),
+            () => {
+              recording = true;
+            },
+          ),
       },
       ...scenario.steps,
     ];

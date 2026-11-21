@@ -13,6 +13,7 @@ import {
   replaceAppLifecycle,
   replaceMotionSource,
 } from "@/features/phone";
+import { completeCarSetup, completeOnboarding } from "@/features/setup";
 import { acceleratedClock, isClockTime } from "@/lib/clock";
 import { type DriveName, drives } from "../../../fixtures/drives";
 import type { DriveTimeline } from "../../../fixtures/drives/drive";
@@ -63,6 +64,8 @@ const devFilesPath =
   /^(?:[a-z][a-z0-9+.-]*:\/\/)?\/?dev\/(exchange|generate-archive)\/?(?:\?(.*))?$/i;
 /** The link that runs the sensor support scan: `dev/sensor-scan`. */
 const devSensorScanPath = /^(?:[a-z][a-z0-9+.-]*:\/\/)?\/?dev\/sensor-scan\/?$/i;
+/** The link that finishes first run as a driver would have: `dev/first-run-done`. */
+const devFirstRunDonePath = /^(?:[a-z][a-z0-9+.-]*:\/\/)?\/?dev\/first-run-done\/?$/i;
 
 type Parsed = { ok: true; replay: Replay } | { ok: false; problem: string };
 
@@ -242,8 +245,10 @@ function describeScan(scan: SensorScan) {
 }
 
 /**
- * Handles the trip file links `dev/exchange` and `dev/generate-archive` (see tripFiles.ts), which
- * open Settings. Handles `wayborne-redo-dev://dev/sensor-scan`: runs the sensor support scan on the session now
+ * Handles `wayborne-redo-dev://dev/first-run-done`: accepts onboarding and finishes the first-run
+ * car setup through the same actions the two screens use, so the launch gate opens the tabs; the
+ * scenario runner sends it before every scenario that does not test first run. Handles the trip
+ * file links `dev/exchange` and `dev/generate-archive` (see tripFiles.ts), which open Settings. Handles `wayborne-redo-dev://dev/sensor-scan`: runs the sensor support scan on the session now
  * and shows its result in an alert titled "Sensor scan", over Live. And handles a dev scenario
  * link such as
  * `wayborne-redo-dev://dev/scenario?drive=synthetic-commute&speed=1&start=30&fault=connection-drops&faultAt=45`:
@@ -255,6 +260,11 @@ function describeScan(scan: SensorScan) {
  * layout, and a pick before then is dropped.
  */
 export function openDevLink(url: string) {
+  if (devFirstRunDonePath.test(url)) {
+    completeOnboarding();
+    completeCarSetup();
+    return "/";
+  }
   const files = devFilesPath.exec(url);
   if (files) {
     const query = new URLSearchParams(files[2] ?? "");
