@@ -30,7 +30,8 @@ type Busy = "idle" | "importing" | "exporting";
  * Settings' "Trip data" (legacy SettingsMenu.tsx): what a backup holds, how many trips are
  * stored, and "Import trips" and "Export all trips", which read "Importing..." and "Exporting..."
  * and disable both while one runs. An import ends in "Import complete" with how many trips were
- * added and kept, or "Import failed" with the reason; a failed export in "Export failed".
+ * added and kept, or "Import failed" with the reason, which includes a trip being open; a failed
+ * export in "Export failed".
  */
 export function TripDataSection() {
   const list = useTripList();
@@ -51,6 +52,9 @@ export function TripDataSection() {
         return;
       case "refused":
         Alert.alert("Import failed", refusalMessage(outcome.refusal));
+        return;
+      case "trip-open":
+        Alert.alert("Import failed", "Finish the current trip before importing trips.");
         return;
       case "failed":
         Alert.alert("Import failed", outcome.message);

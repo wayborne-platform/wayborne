@@ -2,12 +2,16 @@ import { z } from "zod";
 import { isPostedMph, type PostedMph } from "@/features/location";
 import { isTurningForce, type PhoneEventKind, type TurningForce } from "@/features/score";
 import { type ClockTime, isClockTime } from "@/lib/clock";
+import { ArchiveShapeError, scanArchive } from "./archiveScan";
 import { isTripId, type TripId } from "./lifecycle";
 
 /*
  * The trip archive: this app's portable file for one trip or the whole history. This schema is
- * the format's specification. The exporter builds `TripArchive` values and the importer parses
- * files with `readTripArchive`, so the shape is written once, here.
+ * the format's specification. The exporter writes values of these types and the importer parses
+ * files with these schemas, so the shape is written once, here.
+ *
+ * The importer reads a file twice, a trip at a time (see `checkTripArchive` and `archivedTrips`),
+ * and the exporter writes it a trip at a time (`archiveText`), so neither holds a whole history.
  *
  * Version 1 holds what a trip is made of, never what is derived from it: stored scores, distances
  * and the place-name cache stay out, and an imported trip is scored again by this app's formula.
@@ -118,37 +122,24 @@ const archivedTrip = z
     if (trip.endedAt !== null && trip.endedAt < trip.startedAt) problem("ends before it starts");
   });
 
-/** What every archive starts with. */
-const header = {
+/**
+ * Everything in an archive but its trips. The whole file is one JSON object holding these members
+ * and `trips`, an array of `archivedTrip`, in any order: a `trip` archive holds exactly one trip, a
+ * `history` any number, and no two trips share an id.
+ */
+const archiveHeaderSchema = z.object({
   format: z.literal(archiveFormat),
   schemaVersion: z.literal(archiveSchemaVersion),
+  /** `trip` for one trip's export, `history` for every trip on the phone. */
+  kind: z.enum(["trip", "history"]),
   /** When the file was written, as an ISO 8601 UTC time. */
   exportedAt: z.iso.datetime(),
   /** The version of the app that wrote it, or null when the app did not know its own. */
   appVersion: z.string().nullable(),
-};
+});
 
-/** A whole archive: `trip` holds exactly one trip, `history` any number with distinct ids. */
-const tripArchive = z
-  .discriminatedUnion("kind", [
-    z.object({ ...header, kind: z.literal("trip"), trips: z.tuple([archivedTrip]) }),
-    z.object({ ...header, kind: z.literal("history"), trips: z.array(archivedTrip) }),
-  ])
-  .superRefine((archive, context) => {
-    const seen = new Set<string>();
-    archive.trips.forEach((trip, index) => {
-      if (seen.has(trip.id))
-        context.addIssue({
-          code: "custom",
-          path: ["trips", index, "id"],
-          message: "repeats another trip's id",
-        });
-      seen.add(trip.id);
-    });
-  });
-
-/** A trip archive as the exporter builds it and the importer reads it. */
-export type TripArchive = z.infer<typeof tripArchive>;
+/** An archive's members other than its trips. */
+export type ArchiveHeader = z.infer<typeof archiveHeaderSchema>;
 /** One trip in an archive. */
 export type ArchivedTrip = z.infer<typeof archivedTrip>;
 
@@ -160,11 +151,11 @@ export type ArchiveRefusal =
   /** `problem` names where and what, for example "Trip 2, sample 14, speedKmh: ...". */
   | { reason: "malformed"; problem: string };
 
-/** Everything in an archive but its trips. */
-export type ArchiveHeader = Omit<TripArchive, "trips">;
-
 /** The header of an archive of `kind` written now by this app. */
-export function archiveHeader(kind: TripArchive["kind"], appVersion: string | null): ArchiveHeader {
+export function archiveHeader(
+  kind: ArchiveHeader["kind"],
+  appVersion: string | null,
+): ArchiveHeader {
   return {
     format: archiveFormat,
     schemaVersion: archiveSchemaVersion,
@@ -210,7 +201,15 @@ function placeOf(path: readonly PropertyKey[]) {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-/** Whether text is a legacy JSON Lines trip log: lines that each hold one object. */
+/** The first issue of a failed parse in words, placed under `path`. */
+function problemOf(error: z.ZodError, path: readonly PropertyKey[]) {
+  const [issue] = error.issues;
+  return issue
+    ? `${placeOf([...path, ...issue.path]) || "The archive"}: ${issue.message}`
+    : "Unknown problem";
+}
+
+/** Whether text starts like a legacy JSON Lines trip log: a first line holding one record. */
 function isLegacyLog(text: string) {
   const line = text.split("\n").find((candidate) => candidate.trim() !== "");
   if (line === undefined) return false;
@@ -222,41 +221,136 @@ function isLegacyLog(text: string) {
   }
 }
 
-const archiveIdentity = z.object({ format: z.unknown(), schemaVersion: z.unknown() });
-
-/**
- * Parses a file's text as a trip archive, checking all of it before anything is written. A legacy
- * archive or log, a newer schema version, anything else that is not an archive, and an archive
- * that breaks a rule are each refused with their reason.
- */
-export function readTripArchive(
-  text: string,
-): { ok: true; archive: TripArchive } | { ok: false; refusal: ArchiveRefusal } {
+/** One trip's JSON text, the `index`th in the file, parsed and checked. */
+function readArchivedTrip(text: string, index: number) {
   let value: unknown;
   try {
     value = JSON.parse(text);
   } catch {
-    return {
-      ok: false,
-      refusal: isLegacyLog(text) ? { reason: "legacy" } : { reason: "not-an-archive" },
-    };
+    return { ok: false, problem: `Trip ${index + 1}: is not valid JSON` } as const;
   }
-  const identity = archiveIdentity.safeParse(value);
-  if (!identity.success) return { ok: false, refusal: { reason: "not-an-archive" } };
-  const { format, schemaVersion } = identity.data;
-  if (format === legacyFormat) return { ok: false, refusal: { reason: "legacy" } };
-  if (format !== archiveFormat) return { ok: false, refusal: { reason: "not-an-archive" } };
-  if (
-    typeof schemaVersion === "number" &&
-    Number.isInteger(schemaVersion) &&
-    schemaVersion > archiveSchemaVersion
-  )
-    return { ok: false, refusal: { reason: "newer-version", version: schemaVersion } };
-  const parsed = tripArchive.safeParse(value);
-  if (parsed.success) return { ok: true, archive: parsed.data };
-  const [issue] = parsed.error.issues;
-  const problem = issue
-    ? `${placeOf(issue.path) || "The archive"}: ${issue.message}`
-    : "Unknown problem";
-  return { ok: false, refusal: { reason: "malformed", problem } };
+  const parsed = archivedTrip.safeParse(value);
+  return parsed.success
+    ? ({ ok: true, trip: parsed.data } as const)
+    : ({ ok: false, problem: problemOf(parsed.error, ["trips", index]) } as const);
+}
+
+/** A member's value, parsed, or undefined when the file has no such member or it is not JSON. */
+function memberValue(members: ReadonlyMap<string, string>, key: string): unknown {
+  const text = members.get(key);
+  if (text === undefined) return undefined;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
+/** The refusal a file's `format` alone decides: legacy, or not an archive. Null for this format. */
+function formatRefusal(members: ReadonlyMap<string, string>): ArchiveRefusal | null {
+  const format = memberValue(members, "format");
+  if (format === archiveFormat) return null;
+  return format === legacyFormat ? { reason: "legacy" } : { reason: "not-an-archive" };
+}
+
+/** Stops the first pass once the file's format alone refuses it. */
+class Refused extends Error {}
+
+/** How the first pass ended: the file's trip count when every rule holds, or why not. */
+type ArchiveCheck = { ok: true; trips: number } | { ok: false; refusal: ArchiveRefusal };
+
+/**
+ * The first import pass: reads the whole file a chunk at a time, awaiting `pause` after each so
+ * the app stays responsive, and checks every rule without writing anything and without holding
+ * more than one trip. Refuses a legacy archive or log, a newer schema version, anything else that
+ * is not an archive, and an archive that breaks a rule, each with its reason. A failure to read
+ * the file throws.
+ */
+export async function checkTripArchive(
+  chunks: Iterable<string>,
+  pause: () => Promise<void>,
+): Promise<ArchiveCheck> {
+  const members = new Map<string, string>();
+  const ids = new Set<string>();
+  let trips = 0;
+  let problem: string | null = null;
+  let opening = "";
+  const scanner = scanArchive({
+    member: (key, text) => {
+      members.set(key, text);
+      if (key === "format" && formatRefusal(members) !== null) throw new Refused();
+    },
+    trip: (text) => {
+      const index = trips;
+      trips += 1;
+      if (problem !== null) return;
+      const read = readArchivedTrip(text, index);
+      if (!read.ok) problem = read.problem;
+      else if (ids.has(read.trip.id)) problem = `Trip ${index + 1}, id: repeats another trip's id`;
+      else ids.add(read.trip.id);
+    },
+  });
+  let tripsSeen: boolean;
+  try {
+    for (const chunk of chunks) {
+      if (opening.length < 4096) opening += chunk.slice(0, 4096);
+      scanner.push(chunk);
+      await pause();
+    }
+    tripsSeen = scanner.end();
+  } catch (error) {
+    if (error instanceof Refused)
+      return { ok: false, refusal: formatRefusal(members) ?? { reason: "not-an-archive" } };
+    if (!(error instanceof ArchiveShapeError)) throw error;
+    const refusal = formatRefusal(members);
+    if (refusal === null)
+      return {
+        ok: false,
+        refusal: {
+          reason: "malformed",
+          problem: `The file is not complete JSON. ${error.message}`,
+        },
+      };
+    return { ok: false, refusal: isLegacyLog(opening) ? { reason: "legacy" } : refusal };
+  }
+  const refusal = formatRefusal(members);
+  if (refusal !== null) return { ok: false, refusal };
+  const version = memberValue(members, "schemaVersion");
+  if (typeof version === "number" && Number.isInteger(version) && version > archiveSchemaVersion)
+    return { ok: false, refusal: { reason: "newer-version", version } };
+  const fields = Object.fromEntries(
+    [...members.keys()].map((key) => [key, memberValue(members, key)]),
+  );
+  const header = archiveHeaderSchema.safeParse(fields);
+  const malformed = (text: string): ArchiveCheck => ({
+    ok: false,
+    refusal: { reason: "malformed", problem: text },
+  });
+  if (!header.success) return malformed(problemOf(header.error, []));
+  if (!tripsSeen) return malformed("Trips: must be a list of trips");
+  if (problem !== null) return malformed(problem);
+  if (header.data.kind === "trip" && trips !== 1)
+    return malformed(`Trips: a trip archive holds exactly one trip, not ${trips}`);
+  return { ok: true, trips };
+}
+
+/**
+ * The second import pass: the trips of a file `checkTripArchive` accepted, parsed one at a time as
+ * the chunks are read, so only one trip is in memory. Throws if the file no longer reads as it did,
+ * which rolls back the transaction the trips are written in.
+ */
+export function* archivedTrips(chunks: Iterable<string>): Generator<ArchivedTrip> {
+  const ready: ArchivedTrip[] = [];
+  const scanner = scanArchive({
+    member: () => {},
+    trip: (text) => {
+      ready.push(archivedTrip.parse(JSON.parse(text)));
+    },
+  });
+  for (const chunk of chunks) {
+    scanner.push(chunk);
+    yield* ready.splice(0);
+  }
+  scanner.end();
+  yield* ready.splice(0);
 }

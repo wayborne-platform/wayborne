@@ -1,18 +1,12 @@
 import { File, Paths } from "expo-file-system";
 import {
   type ArchiveScope,
+  type ArchiveSource,
   exportTripArchive,
   type ImportOutcome,
   importTripArchive,
 } from "@/features/drive";
 import { currentExchange, untilPainted } from "./exchange";
-
-/**
- * How much of a file crosses from native code at once. A whole history as one native string
- * fails: measured on the emulator, reading a 75 MB archive with `File.text()` threw Java's
- * OutOfMemoryError (a 134 MB allocation on a 192 MB heap).
- */
-const chunkBytes = 1 << 20;
 
 /** How an export ended. `message` is fit to show the driver. */
 type ExportResult = { ok: true } | { ok: false; message: string };
@@ -53,33 +47,35 @@ export async function shareTripArchive(scope: ArchiveScope): Promise<ExportResul
   }
 }
 
-/** A file's UTF-8 text, read a chunk at a time so no single native string holds all of it. */
-async function readText(uri: string) {
-  const handle = new File(uri).open();
-  try {
-    const decoder = new TextDecoder();
-    const pieces: string[] = [];
-    const size = handle.size ?? 0;
-    while ((handle.offset ?? size) < size)
-      pieces.push(decoder.decode(await handle.readBytes(chunkBytes), { stream: true }));
-    pieces.push(decoder.decode());
-    return pieces.join("");
-  } finally {
-    handle.close();
-  }
+/**
+ * A picked file as the importer reads it: synchronously, a chunk at a time from the start each
+ * time it is opened, so no single native string ever holds the whole file. Measured on the
+ * emulator, reading a 75 MB archive at once with `File.text()` threw Java's OutOfMemoryError.
+ */
+function fileSource(uri: string): ArchiveSource {
+  return {
+    open: () => {
+      const handle = new File(uri).open();
+      const size = handle.size ?? 0;
+      return {
+        read: (max) =>
+          (handle.offset ?? size) < size ? handle.readBytesSync(max) : new Uint8Array(0),
+        close: () => handle.close(),
+      };
+    },
+  };
 }
 
 /**
- * Asks the driver for a file with the document picker, reads it, and imports it as a trip
- * archive. `cancelled` when they picked nothing.
+ * Asks the driver for a file with the document picker and imports it as a trip archive, leaving
+ * the busy state drawn while it runs. `cancelled` when they picked nothing.
  */
 export async function pickAndImportTrips(): Promise<ImportOutcome | { status: "cancelled" }> {
   try {
     const uri = await currentExchange().pick();
     if (uri === null) return { status: "cancelled" };
-    const text = await readText(uri);
     await untilPainted();
-    return importTripArchive(text);
+    return await importTripArchive(fileSource(uri));
   } catch (error) {
     return { status: "failed", message: messageOf(error, "Could not import trip data.") };
   }
