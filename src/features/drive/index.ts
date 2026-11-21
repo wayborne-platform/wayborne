@@ -16,5 +16,7 @@ export {
   tripDurationMinutes,
   useTripList,
 } from "./recorder";
-export type { TripPlaces, TripSummary } from "./storage";
+export type { ArchiveRefusal } from "./archive";
+export type { ArchiveScope, TripPlaces, TripSummary } from "./storage";
+export { exportTripArchive, type ImportOutcome, importTripArchive } from "./tripData";
 export { loadTripDetail, type TripDetail } from "./tripDetail";
