@@ -1,0 +1,35 @@
+diff --git a/android/src/main/java/org/maplibre/reactnative/components/annotations/markerview/MLRNMarkerViewContent.kt b/android/src/main/java/org/maplibre/reactnative/components/annotations/markerview/MLRNMarkerViewContent.kt
+index b0655a5e93bb7ab14b35eecef4e7d5997eb9f02a..66238fec8501a04e7d820591b34e4c55e5ab66ec 100644
+--- a/android/src/main/java/org/maplibre/reactnative/components/annotations/markerview/MLRNMarkerViewContent.kt
++++ b/android/src/main/java/org/maplibre/reactnative/components/annotations/markerview/MLRNMarkerViewContent.kt
+@@ -15,9 +15,30 @@ class MLRNMarkerViewContent(
+         allowRenderingOutside()
+     }
+ 
++    // Gives this wrapper its React child's frame. Its parent, the map view, never lays out views
++    // React does not own, so the wrapper stayed 0 x 0: the child drew outside it but could not be
++    // tapped, and accessibility services saw it with an empty frame.
++    private fun fitToChild() {
++        val child = getChildAt(0) ?: return
++        if (child.width <= 0 || child.height <= 0) return
++        if (width == child.width && height == child.height) return
++        measure(
++            MeasureSpec.makeMeasureSpec(child.width, MeasureSpec.EXACTLY),
++            MeasureSpec.makeMeasureSpec(child.height, MeasureSpec.EXACTLY),
++        )
++        layout(0, 0, child.width, child.height)
++    }
++
++    override fun onViewAdded(child: android.view.View) {
++        super.onViewAdded(child)
++        child.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> fitToChild() }
++        fitToChild()
++    }
++
+     override fun onAttachedToWindow() {
+         super.onAttachedToWindow()
+         configureParentClipping()
++        fitToChild()
+     }
+ 
+     private fun configureParentClipping() {
