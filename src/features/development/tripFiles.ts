@@ -32,10 +32,10 @@ function randomId() {
 
 /**
  * Handles `dev/generate-archive?trips=<n>&minutes=<m>&name=<file>`: writes a history archive of
- * `n` made-up trips of `m` minutes each, one sample a second with a position, a posted limit and
- * a turning force, a day apart and ending yesterday, into the app's documents folder, for
- * measuring import and export at a realistic size. The importer checks it like any file. Shows the file size in an alert titled
- * "Generated".
+ * `n` made-up trips of `m` minutes each, a day apart and ending yesterday, into the app's
+ * documents folder, for measuring import and export at a realistic size. Each has one sample a
+ * second with a position, a posted limit and a turning force, a few speeding bursts and one hard
+ * turn. The importer checks it like any file. Shows the file size in an alert titled "Generated".
  */
 export async function generateArchiveFromLink(query: URLSearchParams) {
   const count = Number(query.get("trips") ?? "200");
@@ -59,7 +59,11 @@ export async function generateArchiveFromLink(query: URLSearchParams) {
   const trips = Array.from({ length: count }, (_unused, index) => {
     const startedAt = yesterday - (count - index) * 86_400_000;
     const samples = Array.from({ length: seconds }, (_s, second) => {
-      const kmh = Math.round(60 + 40 * Math.sin(second / 90));
+      // Mostly at or under the limit, with a 20 s burst 14 mph over it every 10 minutes, and
+      // turning forces under the unsafe threshold except one hard turn per trip: about the event
+      // count of the recorded commute, not a speeding drive end to end.
+      const burst = second % 600 >= 300 && second % 600 < 320;
+      const kmh = burst ? 95 : Math.round(60 + 12 * Math.sin(second / 90));
       return {
         at: startedAt + second * 1000,
         speedKmh: kmh,
@@ -70,8 +74,8 @@ export async function generateArchiveFromLink(query: URLSearchParams) {
           longitude: -71.1 + Math.sin(second / 200) * 0.01,
           fixAt: startedAt + second * 1000 - 400,
         },
-        speedLimitMph: second % 600 < 300 ? 45 : 55,
-        turningForce: Math.abs(Math.sin(second / 7)) * 2,
+        speedLimitMph: 45,
+        turningForce: second === 900 ? 5 : Math.abs(Math.sin(second / 7)) * 2,
       };
     });
     const endedAt = startedAt + (seconds - 1) * 1000;
