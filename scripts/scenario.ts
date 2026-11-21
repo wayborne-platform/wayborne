@@ -42,6 +42,8 @@ export type Driver = {
   expectVisible(id: string): Promise<void>;
   /** Fails the step unless no element with this testID is on screen, such as a second trip row. */
   expectAbsent(id: string): Promise<void>;
+  /** Fails the step unless the element with this testID is on screen and enabled, or disabled. */
+  expectEnabled(id: string, enabled: boolean): Promise<void>;
   /**
    * Switches the device to light or dark appearance and gives the app a moment to redraw.
    * A run that calls it leaves the device in light appearance when it ends.
@@ -426,6 +428,9 @@ function makeDriver(
     },
     async expectAbsent(id) {
       await device(["is", "absent", selector(id)]);
+    },
+    async expectEnabled(id, enabled) {
+      await device(["is", "exists", `${selector(id)} enabled=${enabled}`]);
     },
     async openLink(url) {
       await device(["open", app.appId, url]);
