@@ -8,7 +8,7 @@ import type { Driver } from "./scenario.ts";
  */
 
 /** The fields of a trip archive the scenarios check, as the app writes them. */
-export type Archive = {
+type Archive = {
   format: string;
   schemaVersion: number;
   kind: string;
