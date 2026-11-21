@@ -79,6 +79,11 @@ const badgeLooks = {
 const minSpan = 0.003;
 /** Margin around what is drawn, as a factor of its span (REGION_PADDING). */
 const framePadding = 1.4;
+/**
+ * Points kept clear at the screen's edges when framing, so the floating title bar with its notice
+ * and the attribution chip do not cover a badge or pin. The legacy map framed the whole screen.
+ */
+const overlayClearance = { top: 160, bottom: 48, left: 16, right: 16 };
 
 /**
  * The bounds framing every point with the legacy margin, or null with none. Ported from
@@ -157,8 +162,10 @@ export function TripMap({
         onPress={() => setSelected(null)}
       >
         <Camera
-          initialViewState={initialBounds ? { bounds: initialBounds } : undefined}
-          {...(moved ? { bounds, duration: 500, easing: "ease" } : {})}
+          initialViewState={
+            initialBounds ? { bounds: initialBounds, padding: overlayClearance } : undefined
+          }
+          {...(moved ? { bounds, padding: overlayClearance, duration: 500, easing: "ease" } : {})}
         />
         {route.points.length > 1 ? (
           <GeoJSONSource
