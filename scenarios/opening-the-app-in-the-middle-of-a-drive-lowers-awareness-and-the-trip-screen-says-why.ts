@@ -36,6 +36,8 @@ export default {
       run: async (app) => {
         await app.press("trip-factor-awareness");
         await app.waitForText("trip-factor-awareness-summary", "1 deduction. -1 points");
+        // "View on map" sits above the breakdown, so the row is below the fold.
+        await app.scrollTo("trip-factor-awareness-deduction-0");
         await app.expectText(
           "trip-factor-awareness-deduction-0",
           /^\d{1,2}:\d{2}\s[AP]M, Phone pickup, Wayborne opened while driving · A cold launch while moving counts against awareness, -1$/,
