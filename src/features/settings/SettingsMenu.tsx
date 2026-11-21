@@ -7,6 +7,7 @@ import { useSlideIn } from "@/lib/useSlideIn";
 import { Icon, type IconName } from "@/ui/Icon";
 import { BackgroundMonitoringCard } from "./BackgroundMonitoringCard";
 import { type Appearance, setAppearance, setSpeedingThreshold, useSettings } from "./store";
+import { TripDataSection } from "./TripDataSection";
 
 /** A View that takes an animated style, for the card's slide. */
 const AnimatedView = Animated.createAnimatedComponent(View);
@@ -27,7 +28,8 @@ function close() {
 /**
  * The Settings menu, opened from Home's Settings button or a `/settings` link, over the screen it
  * came from, as the legacy SettingsMenu: a dimmed overlay with a centred card that slides up 50pt,
- * holding Appearance, Speeding Threshold and the Background Monitoring card, then "Done". Appearance applies at once. The
+ * holding Appearance, Speeding Threshold, the Background Monitoring card and Trip data, then
+ * "Done". Appearance applies at once. The
  * threshold is a draft that is saved when the menu closes, by "Done", a tap on the overlay or
  * Android back, and saving it rescores every stored trip. Rendered by `app/settings.tsx`.
  */
@@ -61,6 +63,7 @@ export function SettingsMenu() {
             <ThresholdStepper value={threshold} onChange={setThreshold} />
           </View>
           <BackgroundMonitoringCard />
+          <TripDataSection />
           <Pressable
             testID="settings-done"
             accessibilityRole="button"
