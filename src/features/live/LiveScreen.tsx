@@ -2,6 +2,7 @@ import { type ReactNode, useState } from "react";
 import { Alert, Text, View } from "react-native";
 import {
   type AdapterState,
+  describeError,
   type Reading,
   retryAdapter,
   searchForAdapters,
@@ -19,7 +20,6 @@ import { ReadoutGrid } from "@/ui/ReadoutGrid";
 import { Screen, ScreenTitle } from "@/ui/Screen";
 import { SectionHeading } from "@/ui/SectionHeading";
 import { StatusPanel } from "@/ui/StatusPanel";
-import { describeError } from "./connectionCopy";
 import { LocationCard } from "./LocationCard";
 import { PairingSheet } from "./PairingSheet";
 import { SpeedChart } from "./SpeedChart";
