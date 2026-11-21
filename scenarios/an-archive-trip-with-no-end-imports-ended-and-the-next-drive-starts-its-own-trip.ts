@@ -61,7 +61,8 @@ function openCopy(text: string) {
   if (trip === undefined) throw new Error("The export holds no trip.");
   const copy: Trip = {
     ...trip,
-    id: `a${trip.id.slice(1)}`,
+    // A first digit the original does not have, so the copy never shares its id.
+    id: `${trip.id.startsWith("a") ? "b" : "a"}${trip.id.slice(1)}`,
     startedAt: trip.startedAt - day,
     lastSampleAt: trip.lastSampleAt - day,
     endedAt: null,
