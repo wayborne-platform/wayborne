@@ -29,6 +29,7 @@ type Archive = {
 export async function openTripData(app: Driver) {
   await app.press("home-tab");
   await app.press("home-settings");
+  await app.waitFor("settings-menu");
   await app.scrollTo("settings-export-trips");
 }
 
@@ -72,12 +73,14 @@ export async function readNewArchive(
 
 /**
  * Points the document picker at `name` in the app's documents folder with the dev exchange link,
- * which answers with an alert titled "Exchange", and closes that alert.
+ * which answers with an alert titled "Exchange" over Settings, closes that alert, and waits for
+ * the Settings card.
  */
 export async function pickWithSeam(app: Driver, name: string) {
   await app.openLink(`wayborne-redo-dev://dev/exchange?pick=${name}`);
   await app.expectDialog(`Pick ${name}, share system.`);
   await app.answerDialog("OK");
+  await app.waitFor("settings-menu");
 }
 
 /**

@@ -29,7 +29,6 @@ export default {
         await app.press("live-connect");
         await app.waitFor("pairing-title");
         await app.press("pairing-troubleshoot");
-        await app.waitFor("troubleshooter-forget");
         await app.press("troubleshooter-forget");
         await app.waitFor("pairing-title");
         await app.expectAbsent("troubleshooter");

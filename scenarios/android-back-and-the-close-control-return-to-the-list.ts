@@ -35,7 +35,6 @@ export default {
       name: "The close control closes the trip screen",
       run: async (app) => {
         await app.press("trips-row-0");
-        await app.waitFor("trip-close");
         await app.press("trip-close");
         await app.waitFor("trips-row-0");
         await app.expectAbsent("trip-screen");

@@ -59,6 +59,7 @@ export default {
       run: async (app) => {
         await app.press("trip-close");
         await app.press("home-tab");
+        await app.waitFor("home-screen");
         await app.scrollTo("home-recent-trip-0");
         await app.expectText("home-recent-trip-0-events", "No events");
       },

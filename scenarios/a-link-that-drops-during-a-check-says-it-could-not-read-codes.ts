@@ -42,7 +42,7 @@ export default {
         );
         await app.expectText("codes-again", "Check again");
         await app.press("codes-close");
-        await app.expectText("home-codes", "Check engine codes");
+        await app.waitForText("home-codes", "Check engine codes");
       },
     },
   ],

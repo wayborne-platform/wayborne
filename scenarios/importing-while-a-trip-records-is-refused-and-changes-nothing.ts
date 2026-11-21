@@ -59,7 +59,7 @@ export default {
       run: async (app) => {
         await app.press("settings-done");
         await app.press("trips-tab");
-        await app.expectText("trips-row-0-title", "Current Trip");
+        await app.waitForText("trips-row-0-title", "Current Trip");
         await app.expectAbsent("trips-row-1");
         const after = readTripRows(await app.pullDatabase("database-after"));
         const trips = after.trip ?? [];

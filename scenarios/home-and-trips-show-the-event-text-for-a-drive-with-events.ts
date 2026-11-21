@@ -31,6 +31,7 @@ export default {
       name: "Home's recent row shows its speeding events",
       run: async (app) => {
         await app.press("home-tab");
+        await app.waitFor("home-screen");
         await app.scrollTo("home-recent-trip-0");
         await app.expectText("home-recent-trip-0-title", "Maple Street → Harbor Road");
         await app.expectText("home-recent-trip-0-events", "21 events");

@@ -19,6 +19,7 @@ export default {
       name: "Tapping the recent trip opens its trip screen",
       run: async (app) => {
         await app.press("home-tab");
+        await app.waitFor("home-screen");
         await app.scrollTo("home-recent-trip-0");
         await app.press("home-recent-trip-0");
         await app.waitForText("trip-score-dial", "Trip score 97, Excellent");
@@ -44,6 +45,7 @@ export default {
       name: "Review habits by trip opens the Trips tab",
       run: async (app) => {
         await app.press("home-tab");
+        await app.waitFor("home-screen");
         await app.scrollTo("home-habits-review");
         await app.press("home-habits-review");
         await app.waitFor("trips-title");
