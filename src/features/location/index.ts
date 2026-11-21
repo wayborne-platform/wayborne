@@ -7,6 +7,7 @@ export {
   isMiles,
   type Miles,
   type Position,
+  thinRoute,
   toPosition,
   tripDistance,
 } from "./geo";

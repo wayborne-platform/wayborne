@@ -85,3 +85,34 @@ export function tripDistance(positions: readonly Position[]): Miles | null {
   if (!isMiles(rounded)) throw new Error(`${rounded} is not a distance in miles.`);
   return rounded;
 }
+
+/** Fixes closer together than this, in metres, say nothing new about the road taken. */
+const minSpacing = 15;
+/** The closest the last fix may be to the one kept before it and still be kept, in metres. */
+const minEndSpacing = 2;
+
+/**
+ * A route with stationary clusters collapsed: each fix at least 15 m from the one kept before it,
+ * and the last fix kept unless it is within 2 m of that one. When more than `limit` remain, an
+ * even stride picks `limit` of them, both ends kept. The share card draws the thinned route, and
+ * route snapping sends it with a limit of 100. Ported from utils/routePath.ts thinRoutePoints.
+ */
+export function thinRoute(points: readonly Position[], limit = Number.POSITIVE_INFINITY) {
+  const first = points[0];
+  const last = points.at(-1);
+  if (!first || !last) return [];
+  if (limit <= 1) return [first];
+  const spaced = [first];
+  for (const point of points.slice(1)) {
+    const previous = spaced.at(-1);
+    if (previous && distanceBetween(previous, point) >= minSpacing) spaced.push(point);
+  }
+  const kept = spaced.at(-1);
+  if (kept && distanceBetween(kept, last) >= minEndSpacing) spaced.push(last);
+  if (spaced.length <= limit) return spaced;
+  const stride = (spaced.length - 1) / (limit - 1);
+  return Array.from(
+    { length: limit },
+    (_unused, index) => spaced[Math.round(index * stride)] ?? last,
+  );
+}

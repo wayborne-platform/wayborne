@@ -1,31 +1,12 @@
-import { distanceBetween, type Position } from "@/features/location";
+import { distanceBetween, type Position, thinRoute } from "@/features/location";
 
 /*
  * A trip's route as the share card draws it: a bare shape with both ends cut off, so a shared
  * image never runs up to a driver's home or workplace. Ported from the legacy utils/routePath.ts
- * (thinRoutePoints, hideRouteEnds, fitRouteToBox) and utils/geo.ts distanceToPolylineMeters.
+ * (hideRouteEnds, fitRouteToBox) and utils/geo.ts distanceToPolylineMeters.
  */
 
-/** Fixes closer together than this, in metres, say nothing new about the road taken. */
-const minSpacing = 15;
-/** The closest the last fix may be to the one before it and still be kept, in metres. */
-const minEndSpacing = 2;
 const metresPerDegreeLatitude = 111_320;
-
-/** The route with stationary clusters collapsed, both ends kept. */
-function spacedOut(points: readonly Position[]) {
-  const first = points[0];
-  const last = points.at(-1);
-  if (!first || !last) return [];
-  const spaced = [first];
-  for (const point of points.slice(1)) {
-    const previous = spaced.at(-1);
-    if (previous && distanceBetween(previous, point) >= minSpacing) spaced.push(point);
-  }
-  const kept = spaced.at(-1);
-  if (kept && distanceBetween(kept, last) >= minEndSpacing) spaced.push(last);
-  return spaced;
-}
 
 type Local = { x: number; y: number };
 
@@ -81,7 +62,7 @@ export function visibleRoute(points: readonly Position[], startedAt: number) {
   const startRadius = pick("start", 300, 500);
   const endRadius = pick("end", 300, 500);
 
-  const trace = spacedOut(points);
+  const trace = thinRoute(points);
   const first = trace[0];
   const last = trace.at(-1);
   if (!first || !last) return [];
@@ -127,7 +108,7 @@ export function routePath(
   points: readonly Position[],
   { width, height, padding }: { width: number; height: number; padding: number },
 ) {
-  const trace = spacedOut(points);
+  const trace = thinRoute(points);
   if (trace.length < 2) return null;
   const meanLatitude = trace.reduce((sum, point) => sum + point.latitude, 0) / trace.length;
   const xScale = Math.cos((meanLatitude * Math.PI) / 180);
