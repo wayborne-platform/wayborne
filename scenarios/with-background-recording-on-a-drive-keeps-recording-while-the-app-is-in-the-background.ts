@@ -1,4 +1,9 @@
-import { readDrive, startRouteDrive, turnOnFromLive } from "../scripts/background-drive.ts";
+import {
+  readDrive,
+  startRouteDrive,
+  turnOnFromLive,
+  waitForBackgroundService,
+} from "../scripts/background-drive.ts";
 import type { Scenario } from "../scripts/scenario.ts";
 
 /** How long the app stays in the background. */
@@ -66,6 +71,7 @@ export default {
         await app.setPermission("grant", "all");
         await turnOnFromLive(app);
         drive = await startRouteDrive(app);
+        await waitForBackgroundService(app);
       },
     },
     {

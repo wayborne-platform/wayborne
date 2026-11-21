@@ -67,6 +67,7 @@
   --color-warning-chip: currentColor;
   --color-warning-strip: currentColor;
   --color-primary-track: currentColor;
+  --color-map-chip: currentColor;
 
   /* Score band fills (legacy scoreColorUtils.ts), the same in both themes. Dial arcs use them. */
   --color-band-excellent: #30b868;
@@ -91,6 +92,23 @@
   /* The share card's route underlay and empty dial track (legacy ShareCards.tsx). */
   --color-share-route-shadow: rgba(0, 0, 0, 0.45);
   --color-share-dial-track: rgba(0, 0, 0, 0.35);
+  /*
+   * The trip map (legacy MapsScreen.tsx and combinedEventService.ts), the same in both themes: the
+   * route line, the event pins by kind (also their callout headers), the start badge (green with
+   * a white ring and glyph), the end badge (white with a dark ring and glyph), and the rule between
+   * a callout's sections.
+   */
+  --color-route-line: #1a73e8;
+  --color-pin-speeding: #ff4444;
+  --color-pin-acceleration: #ff8800;
+  --color-pin-braking: #ffaa00;
+  --color-pin-turning: #0066ff;
+  --color-pin-distraction: #8b5cf6;
+  --color-endpoint-start: #3dd588;
+  --color-endpoint-start-ink: #ffffff;
+  --color-endpoint-end: #ffffff;
+  --color-endpoint-end-ink: #1f2937;
+  --color-callout-rule: rgba(128, 128, 128, 0.2);
 
   --shadow-*: initial;
   --inset-shadow-*: initial;
@@ -132,6 +150,12 @@
   --spacing-share-card-height: 450px;
   --spacing-share-route: 200px;
   --spacing-share-dial: 104px;
+  /* The trip map's route line width (legacy ROUTE_LINE_WIDTH). */
+  --spacing-route-line: 5px;
+  /* The trip map's gap under the status bar (legacy StatusBar.currentHeight + 10). */
+  --spacing-map-bar: 10px;
+  /* The widest the trip map's attribution chip grows, as a share of the screen. */
+  --spacing-map-chip: 92%;
 
   /* Type roles (size / line height / weight). Weight on a role is its default; `font-*` overrides it. */
   --text-title: 34px;
@@ -156,6 +180,10 @@
   --text-caption--line-height: 18px;
   --text-small: 12px;
   --text-micro: 11px;
+  /* The trip map's notice under its title (legacy bannerNotice) and its attribution chip. */
+  --text-note: 12px;
+  --text-note--line-height: 17px;
+  --text-attribution: 10px;
   /* The number in the small dial: 40% of its puck, line 46%, tracking -1.2% (legacy NeoScoreDial). */
   --text-dial-sm: 33.6px;
   --text-dial-sm--line-height: 38.64px;
@@ -215,6 +243,8 @@
   --text-icon-message: 36px;
   /* The share card's "no route" glyph. */
   --text-icon-share: 30px;
+  /* A trip map event pin. */
+  --text-icon-pin: 40px;
 
   /* Radii. Circles use `rounded-full`. */
   --radius-track: 3px;
@@ -232,6 +262,8 @@
   /* A bottom sheet's top corners. */
   --radius-sheet: 22px;
   --radius-panel-lg: 24px;
+  /* The trip map's floating title bar (legacy MapsScreen.tsx banner). */
+  --radius-map-bar: 28px;
 }
 
 /* Per-theme colours and shadow recipes. Uniwind picks the block that matches the system appearance. */
@@ -302,6 +334,8 @@
       /* The Background Monitoring card's warning strip and its switch track (legacy `20` and `60` alpha). */
       --color-warning-strip: #f59e0b20;
       --color-primary-track: #1e58d860;
+      /* The trip map's attribution chip (legacy MapsScreen.tsx). */
+      --color-map-chip: rgba(255, 255, 255, 0.8);
 
       /* Raised: top highlight, bottom shade, faint ring, short drop, pale lift up-left. */
       --shadow-raised:
@@ -366,6 +400,7 @@
       --color-warning-chip: #fbbf2447;
       --color-warning-strip: #fbbf2420;
       --color-primary-track: #4c8dff60;
+      --color-map-chip: rgba(0, 0, 0, 0.55);
 
       --shadow-raised:
         inset 0 0 0 1px rgba(255, 255, 255, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.11),

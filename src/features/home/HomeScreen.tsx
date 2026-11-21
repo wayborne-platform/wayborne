@@ -208,9 +208,9 @@ function homeEvents(trip: TripSummary) {
 
 /**
  * The newest trips under "Recent trips", with "All trips" opening the Trips tab. Each row opens
- * that trip's screen and reads "Open <title> trip details", and shows its events text in red, or
- * "No events" in green. `today` is the wall-clock time the trips were read, which "Today" counts
- * from.
+ * that trip's map, as the legacy row did, reads "Open <title> trip map", and shows its events
+ * text in red, or "No events" in green. `today` is the wall-clock time the trips were read, which
+ * "Today" counts from.
  */
 function RecentTrips({ trips, today }: { trips: readonly TripSummary[]; today: number }) {
   return (
@@ -237,8 +237,8 @@ function RecentTrips({ trips, today }: { trips: readonly TripSummary[]; today: n
             key={trip.id}
             testID={testID}
             accessibilityRole="button"
-            accessibilityLabel={`Open ${title} trip details`}
-            onPress={() => router.push({ pathname: "/trip/[id]", params: { id: trip.id } })}
+            accessibilityLabel={`Open ${title} trip map`}
+            onPress={() => router.push({ pathname: "/trip/[id]/map", params: { id: trip.id } })}
             className={`min-h-16 flex-row items-center gap-3 border-border py-3 active:opacity-60 ${index > 0 ? "border-t-hairline" : ""}`}
           >
             <View className="min-w-0 flex-1">

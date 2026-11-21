@@ -2241,6 +2241,12 @@
         "second": 125.5,
         "transition": "opened"
       }
+    ],
+    "opened-at-the-brake": [
+      {
+        "second": 102.5,
+        "transition": "opened"
+      }
     ]
   }
 }

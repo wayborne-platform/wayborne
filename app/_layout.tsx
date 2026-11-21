@@ -29,8 +29,9 @@ function startAdapterSession() {
 }
 
 /**
- * Root layout on every platform: a stack with the tabs at the bottom, the trip screen above
- * them, sliding up full screen as the legacy trip detail did, and the Settings menu, which fades
+ * Root layout on every platform: a stack with the tabs at the bottom, the trip screen and the
+ * trip map above them, each sliding up full screen as the legacy trip detail and map did, and the
+ * Settings menu, which fades
  * in over whatever opened it. It starts the trip recorder, the adapter session and its check
  * engine reads, keeps the
  * location permission current for as long as the app runs, and shows the "Connected!" banner
@@ -46,7 +47,11 @@ export default function RootLayout() {
       <Stack screenOptions={{ headerShown: false }}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen
-          name="trip/[id]"
+          name="trip/[id]/index"
+          options={{ presentation: "fullScreenModal", animation: "slide_from_bottom" }}
+        />
+        <Stack.Screen
+          name="trip/[id]/map"
           options={{ presentation: "fullScreenModal", animation: "slide_from_bottom" }}
         />
         <Stack.Screen

@@ -6,6 +6,7 @@ import {
   scanSensorSupport,
 } from "@/features/adapter";
 import { deviceLocation, replaceLocationProvider, unknownLimit } from "@/features/location";
+import { osrmRouteSnapper, replaceRouteSnapper } from "@/features/map";
 import {
   deviceLifecycle,
   deviceMotion,
@@ -16,7 +17,11 @@ import { acceleratedClock, isClockTime } from "@/lib/clock";
 import { type DriveName, drives } from "../../../fixtures/drives";
 import type { DriveTimeline } from "../../../fixtures/drives/drive";
 import { createPlayhead, type Playhead } from "./playhead";
-import { createReplayLocation, type LocationReplay } from "./replayLocation";
+import {
+  createReplayLocation,
+  createReplayRouteSnapper,
+  type LocationReplay,
+} from "./replayLocation";
 import { createReplayLifecycle, createReplayMotion, noMotion } from "./replayPhone";
 import { type CarCodesName, carCodes } from "./replayTransport";
 import { createStandInCentral, type StandInBehaviour, standInAdapter } from "./standInCentral";
@@ -242,7 +247,8 @@ function describeScan(scan: SensorScan) {
  * and shows its result in an alert titled "Sensor scan", over Live. And handles a dev scenario
  * link such as
  * `wayborne-redo-dev://dev/scenario?drive=synthetic-commute&speed=1&start=30&fault=connection-drops&faultAt=45`:
- * replaces the phone's location with the replay's and the Bluetooth central with a stand-in whose
+ * replaces the phone's location with the replay's (and the trip map's route snapping with the
+ * drive's own route, unless `location=device`) and the Bluetooth central with a stand-in whose
  * adapter plays that drive, picks that adapter as a driver would (unless `pick=none`), and
  * returns "/live" to show it. Returns null for any other link. A malformed dev link starts
  * nothing and warns. The app must already be running: the adapter session starts with the root
@@ -271,6 +277,10 @@ export function openDevLink(url: string) {
           ? { ...deviceLocation, speedLimits: { limitAt: async () => unknownLimit } }
           : deviceLocation
         : createReplayLocation(drive, playhead, location),
+    );
+    // The trip map snaps a replayed route to the fixture's own, so scenarios send nothing to OSRM.
+    replaceRouteSnapper(
+      location.kind === "device" ? osrmRouteSnapper : createReplayRouteSnapper(drive),
     );
     replaceMotionSource(
       motion === "device"

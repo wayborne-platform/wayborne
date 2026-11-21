@@ -1,7 +1,7 @@
-import { distanceBetween, type Position } from "@/features/location";
+import { distanceBetween, type Position, toPosition } from "@/features/location";
 import type { ClockTime } from "@/lib/clock";
-import type { DrivingSample, ScoringInput } from "./scoreTrip";
-import type { TurningForce } from "./units";
+import type { DrivingSample, PhoneEventKind, ScoringInput } from "./scoreTrip";
+import type { Mph, MphPerSecond, TurningForce } from "./units";
 
 /**
  * Above this turning force a turn is unsafe (utils/safetyEvents.ts DEFAULT_UNSAFE_TURNING_G_FORCE).
@@ -29,21 +29,41 @@ function feetBetween(first: Position, second: Position) {
   return distanceBetween(first, second) * feetPerMetre;
 }
 
+/**
+ * One located event with what its map callout shows (types/events.ts): a speeding sample's speed
+ * and limit, a harsh acceleration's or braking's rate (braking as a magnitude) and the speed, an
+ * unsafe turn's force and threshold with the speed of its sample (null when none was recorded),
+ * or a phone-handling event's kind, with the speed and `nearest` true when it was placed on the
+ * nearest located sample (null speed when it carried its own fix).
+ */
+export type MarkerEvent =
+  | { kind: "speeding"; speed: Mph; limit: Mph }
+  | { kind: "acceleration"; rate: MphPerSecond; speed: Mph }
+  | { kind: "braking"; rate: number; speed: Mph }
+  | { kind: "unsafeTurning"; force: TurningForce; threshold: number; speed: Mph | null }
+  | { kind: "distraction"; reason: PhoneEventKind; speed: Mph | null; nearest: boolean };
+
 /** The kinds of pin, in the order the combined markers take them in. */
-type PinKind = "speeding" | "acceleration" | "braking" | "unsafeTurning" | "distraction";
+type PinKind = MarkerEvent["kind"];
 
 /** A pin on the trip. `size` is what a cluster compares and keeps the largest of. */
-type Pin = { kind: PinKind; position: Position; size: number };
+type Pin = { event: MarkerEvent; position: Position; size: number };
 
 /**
- * One combined marker: the kinds of its pins in order, and the kind it is drawn as: distraction,
- * then speeding, then unsafe turning, then braking, else its first pin's
- * (combinedEventService.ts getPrimaryEvent).
+ * One combined marker: the kinds of its pins in order, the kind it is drawn as (distraction, then
+ * speeding, then unsafe turning, then braking, else its first pin's, combinedEventService.ts
+ * getPrimaryEvent), where it is drawn (the mean of its pins' positions), and its events in order.
+ * The trip map draws one pin per marker.
  */
-export type Marker = { kinds: readonly PinKind[]; primary: PinKind };
+export type Marker = {
+  kinds: readonly PinKind[];
+  primary: PinKind;
+  position: Position;
+  events: readonly MarkerEvent[];
+};
 
 /** The located-sample anchor a positionless event is placed on (utils/locatedLogs.ts LocatedLog). */
-type Anchor = { position: Position; at: ClockTime };
+type Anchor = { position: Position; at: ClockTime; speed: Mph };
 
 /**
  * Builds clusters in input order, joining each pin to the first cluster whose newest member it can
@@ -64,17 +84,16 @@ function cluster(pins: readonly Pin[], canJoin: (pin: Pin, previous: Pin) => boo
   );
 }
 
-/** Each located sample's pin of one kind, when it trips that kind's test. */
+/** Each located sample's pin, when `eventOf` finds one in it. */
 function pinsOf(
   samples: readonly DrivingSample[],
-  kind: PinKind,
-  sizeOf: (sample: DrivingSample) => number | null,
+  eventOf: (sample: DrivingSample) => { event: MarkerEvent; size: number } | null,
 ) {
   return samples.flatMap((sample): Pin[] => {
-    const size = sizeOf(sample);
-    return sample.position === null || size === null
+    const found = sample.position === null ? null : eventOf(sample);
+    return sample.position === null || found === null
       ? []
-      : [{ kind, position: sample.position, size }];
+      : [{ ...found, position: sample.position }];
   });
 }
 
@@ -84,8 +103,8 @@ function pinsOf(
  */
 function anchorsOf(samples: readonly DrivingSample[]): readonly Anchor[] {
   return samples
-    .flatMap(({ position, fixAt, at }) =>
-      position === null ? [] : [{ position, at: fixAt ?? at }],
+    .flatMap(({ position, fixAt, at, speed }) =>
+      position === null ? [] : [{ position, at: fixAt ?? at, speed }],
     )
     .sort((left, right) => left.at - right.at);
 }
@@ -110,6 +129,14 @@ function nearestAnchor(anchors: readonly Anchor[], at: ClockTime, windowMs: numb
   return nearest !== null && Math.abs(nearest.at - at) <= windowMs ? nearest : null;
 }
 
+/** An unsafe turn's pin event and cluster size. */
+function turnEvent(force: TurningForce, speed: Mph | null) {
+  return {
+    event: { kind: "unsafeTurning", force, threshold: unsafeTurningThreshold, speed },
+    size: force,
+  } satisfies { event: MarkerEvent; size: number };
+}
+
 /**
  * Unsafe-turning pins: every located sample whose motion snapshot tests unsafe, then every
  * unsafe-turning record placed on the located sample nearest in time within 2 s (dropped without
@@ -121,13 +148,13 @@ function turningPins(
   input: ScoringInput,
   anchors: readonly Anchor[],
 ) {
-  const fromSamples = pinsOf(samples, "unsafeTurning", ({ turning }) =>
-    turning !== null && isUnsafeTurning(turning) ? turning : null,
+  const fromSamples = pinsOf(samples, ({ turning, speed }) =>
+    turning !== null && isUnsafeTurning(turning) ? turnEvent(turning, speed) : null,
   );
   const fromRecords = input.turns.flatMap(({ at, force }): Pin[] => {
     if (!isUnsafeTurning(force)) return [];
     const anchor = nearestAnchor(anchors, at, 2_000);
-    return anchor ? [{ kind: "unsafeTurning", position: anchor.position, size: force }] : [];
+    return anchor ? [{ ...turnEvent(force, anchor.speed), position: anchor.position }] : [];
   });
   return cluster(
     [...fromSamples, ...fromRecords],
@@ -137,13 +164,29 @@ function turningPins(
 
 /**
  * Phone-handling pins, every event scored or not: at the event's own fix, else on the located
- * sample nearest in time within 15 s, else none. Never clustered
+ * sample nearest in time within 15 s with that sample's speed, else none. Never clustered
  * (services/distractionPinService.ts getDistractionPinsForTrip).
  */
 function distractionPins(input: ScoringInput, anchors: readonly Anchor[]) {
-  return input.phoneEvents.flatMap(({ at, position }): Pin[] => {
-    const placed = position ?? nearestAnchor(anchors, at, 15_000)?.position ?? null;
-    return placed === null ? [] : [{ kind: "distraction", position: placed, size: 0 }];
+  return input.phoneEvents.flatMap(({ at, kind, position }): Pin[] => {
+    if (position !== null)
+      return [
+        {
+          event: { kind: "distraction", reason: kind, speed: null, nearest: false },
+          position,
+          size: 0,
+        },
+      ];
+    const anchor = nearestAnchor(anchors, at, 15_000);
+    return anchor
+      ? [
+          {
+            event: { kind: "distraction", reason: kind, speed: anchor.speed, nearest: true },
+            position: anchor.position,
+            size: 0,
+          },
+        ]
+      : [];
   });
 }
 
@@ -153,6 +196,18 @@ function primaryOf(kinds: readonly PinKind[], first: PinKind): PinKind {
     kinds.includes(kind),
   );
   return ranked ?? first;
+}
+
+/** Where a marker is drawn: the mean latitude and longitude of its pins (combinedEventService.ts). */
+function meanPosition(first: Pin, members: readonly Pin[]) {
+  const mean = (pick: (position: Position) => number) =>
+    members.reduce((sum, { position }) => sum + pick(position), 0) / members.length;
+  return (
+    toPosition(
+      mean(({ latitude }) => latitude),
+      mean(({ longitude }) => longitude),
+    ) ?? first.position
+  );
 }
 
 /**
@@ -172,23 +227,29 @@ export function locatedEvents(
 ) {
   const anchors = anchorsOf(samples);
   const speeding = cluster(
-    pinsOf(samples, "speeding", ({ speed, speedLimit }) =>
-      speedLimit !== null && speed - speedLimit > limits.speedingMph ? speed : null,
+    pinsOf(samples, ({ speed, speedLimit }) =>
+      speedLimit !== null && speed - speedLimit > limits.speedingMph
+        ? { event: { kind: "speeding", speed, limit: speedLimit }, size: speed }
+        : null,
     ),
     (pin, previous) =>
       feetBetween(pin.position, previous.position) <= 50 &&
       Math.abs(pin.size - previous.size) <= 10,
   );
   const acceleration = cluster(
-    pinsOf(samples, "acceleration", ({ acceleration: value }) =>
-      value !== null && value > limits.accelerationMphPerSec ? value : null,
+    pinsOf(samples, ({ acceleration: rate, speed }) =>
+      rate !== null && rate > limits.accelerationMphPerSec
+        ? { event: { kind: "acceleration", rate, speed }, size: rate }
+        : null,
     ),
     (pin, previous) =>
       feetBetween(pin.position, previous.position) <= 50 && Math.abs(pin.size - previous.size) <= 2,
   );
   const braking = cluster(
-    pinsOf(samples, "braking", ({ acceleration: value }) =>
-      value !== null && value < limits.brakingMphPerSec ? Math.abs(value) : null,
+    pinsOf(samples, ({ acceleration: rate, speed }) =>
+      rate !== null && rate < limits.brakingMphPerSec
+        ? { event: { kind: "braking", rate: Math.abs(rate), speed }, size: Math.abs(rate) }
+        : null,
     ),
     (pin, previous) =>
       feetBetween(pin.position, previous.position) <= 75 && Math.abs(pin.size - previous.size) <= 3,
@@ -204,9 +265,9 @@ export function locatedEvents(
     const group = groups.find(
       (members) =>
         !members.some(
-          ({ kind }) =>
-            (pin.kind === "braking" && kind === "acceleration") ||
-            (pin.kind === "acceleration" && kind === "braking"),
+          ({ event }) =>
+            (pin.event.kind === "braking" && event.kind === "acceleration") ||
+            (pin.event.kind === "acceleration" && event.kind === "braking"),
         ) && members.some(({ position }) => feetBetween(pin.position, position) <= 100),
     );
     if (group) group.push(pin);
@@ -215,8 +276,17 @@ export function locatedEvents(
   return {
     speedingPins: speeding.length,
     markers: groups.flatMap((members): Marker[] => {
-      const kinds = members.map(({ kind }) => kind);
-      return kinds[0] === undefined ? [] : [{ kinds, primary: primaryOf(kinds, kinds[0]) }];
+      const [first] = members;
+      if (first === undefined) return [];
+      const kinds = members.map(({ event }) => event.kind);
+      return [
+        {
+          kinds,
+          primary: primaryOf(kinds, first.event.kind),
+          position: meanPosition(first, members),
+          events: members.map(({ event }) => event),
+        },
+      ];
     }),
   };
 }

@@ -2,3 +2,5 @@
 overrides:
   # @expo/metro-runtime asks for react-dom as a peer. Keep it on the React version Expo SDK 58 pins.
   react-dom: 19.3.0
+patchedDependencies:
+  "@maplibre/maplibre-react-native@11.5.1": patches/@maplibre__maplibre-react-native@11.5.1.patch

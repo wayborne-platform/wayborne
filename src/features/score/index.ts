@@ -1,6 +1,6 @@
 // The legacy trip score as pure functions: samples and context in, a typed result out.
 export { type Deduction, deductionsFor } from "./deductions";
-export { isUnsafeTurning } from "./events";
+export { isUnsafeTurning, type Marker, type MarkerEvent } from "./events";
 export type { CoachingTip, Habit, HabitKey } from "./habits";
 export {
   type HabitTrend,

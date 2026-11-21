@@ -1,4 +1,8 @@
-import { startRouteDrive, turnOnFromLive } from "../scripts/background-drive.ts";
+import {
+  startRouteDrive,
+  turnOnFromLive,
+  waitForBackgroundService,
+} from "../scripts/background-drive.ts";
 import type { Scenario } from "../scripts/scenario.ts";
 
 let drive: Awaited<ReturnType<typeof startRouteDrive>> | null = null;
@@ -18,6 +22,7 @@ export default {
         await app.setPermission("grant", "all");
         await turnOnFromLive(app);
         drive = await startRouteDrive(app);
+        await waitForBackgroundService(app);
       },
     },
     {
