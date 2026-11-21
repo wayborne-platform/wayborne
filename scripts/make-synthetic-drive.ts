@@ -29,6 +29,8 @@
  *       other event and 85 s apart, past the 30 s debounce
  *     left-while-stopped: leave at 225.5 s and return at 232.5 s, both while idle
  *     opened-while-moving: a cold launch at 125.5 s (40 km/h)
+ *     opened-at-the-brake: a cold launch at 102.5 s, during the hard brake, so its
+ *       event takes the brake's fix and the trip map shows both on one combined pin
  */
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -184,6 +186,7 @@ const lifecycle = {
     { second: 232.5, transition: "returned" },
   ],
   "opened-while-moving": [{ second: 125.5, transition: "opened" }],
+  "opened-at-the-brake": [{ second: 102.5, transition: "opened" }],
 } satisfies Record<string, (LifecycleStep & { transition: "left" | "returned" | "opened" })[]>;
 
 const drive = {
