@@ -122,11 +122,14 @@ export type Driver = {
    * copy, for a step to count rows in with node:sqlite.
    */
   pullDatabase(name: string): Promise<string>;
-  /** The names of the files in a folder of the app's private data, such as `cache`, sorted. */
+  /**
+   * The names of the files in a folder of the app's private data, such as `cache`, sorted.
+   * `external-cache` is the app's cache on shared storage, empty when it does not exist.
+   */
   listAppFiles(folder: string): Promise<string[]>;
   /**
-   * Copies a file of the app's private data, such as `cache/x.json`, into the run folder as
-   * `name` and returns the copy's path.
+   * Copies a file of the app's private data, such as `cache/x.json`, or of its external cache,
+   * such as `external-cache/x.png`, into the run folder as `name` and returns the copy's path.
    */
   pullAppFile(appPath: string, name: string): Promise<string>;
   /**
@@ -345,6 +348,8 @@ function makeDriver(
     return result.stdout;
   };
   const selector = (id: string) => `id=${JSON.stringify(id)}`;
+  /** The app's cache folder on shared storage, which `external-cache` names. */
+  const externalCache = `/sdcard/Android/data/${app.appId}/cache`;
   /** The element's text now, or null when it is not on screen. */
   const textOf = async (id: string) => {
     try {
@@ -534,7 +539,10 @@ function makeDriver(
       return path.join(dir, "wayborne.db");
     },
     async listAppFiles(folder) {
-      const listing = await shell(["shell", "run-as", app.appId, "ls", "-1", folder]);
+      const listing =
+        folder === "external-cache"
+          ? await shell(["shell", "ls", "-1", externalCache]).catch(() => "")
+          : await shell(["shell", "run-as", app.appId, "ls", "-1", folder]);
       return listing
         .split("\n")
         .map((line) => line.trim())
@@ -542,14 +550,14 @@ function makeDriver(
         .toSorted();
     },
     async pullAppFile(appPath, name) {
+      const external = appPath.startsWith("external-cache/");
       const bytes = await execBinary(adb.path, [
         "-s",
         adb.serial,
         "exec-out",
-        "run-as",
-        app.appId,
-        "cat",
-        appPath,
+        ...(external
+          ? ["cat", `${externalCache}/${appPath.slice("external-cache/".length)}`]
+          : ["run-as", app.appId, "cat", appPath]),
       ]);
       const file = path.join(adb.runDir, name);
       await writeFile(file, bytes);
@@ -871,10 +879,21 @@ async function stopStaleRecording(device: AgentDevice) {
 }
 
 /**
+ * Puts the device in a known state: the home screen in front, so no notification shade, quick
+ * settings, app switcher, system dialog, share sheet or picker covers what comes next. Measured on
+ * the emulator: `home` closes a fully pulled shade, and the app switcher. Runs before a scenario
+ * opens the app and after every scenario ends, whatever its outcome.
+ */
+async function resetDevice(device: AgentDevice) {
+  await device(["home"]);
+}
+
+/**
  * Clears the app's data, so every run starts as a fresh install would, then opens the app through
  * the launch link, starts the recording into `video`, and waits for the first screen.
- * When the first screen never comes, the screen decides: nothing from the app, or a dev-client load
- * error, means the bundle never ran (could not run); anything else is the app's own behaviour (failed).
+ * When the first screen never comes, the screen decides: another app or a system surface in
+ * front, or the app in front with nothing of its own drawn or a dev-client load error, could not
+ * run, and the reason names what was on screen; anything else is the app's own behaviour (failed).
  */
 async function openApp(
   device: AgentDevice,
@@ -884,6 +903,7 @@ async function openApp(
   video: string,
   onRecording: () => void,
 ) {
+  await resetDevice(device);
   await device(["settings", "clear-app-state", app.appId]);
   await device(["open", app.appId, app.launchUrl, "--relaunch"], 180_000);
   await stopStaleRecording(device);
@@ -894,13 +914,23 @@ async function openApp(
   } catch (error) {
     if (error instanceof CouldNotRun) throw error;
     const nodes = at(await device(["snapshot", "--force-full"]), "nodes");
-    const appNodes = (Array.isArray(nodes) ? nodes : []).filter(
-      (node) => at(node, "bundleId") === app.appId,
-    );
-    if (appNodes.length === 0)
+    const shown = Array.isArray(nodes) ? nodes : [];
+    const appNodes = shown.filter((node) => at(node, "bundleId") === app.appId);
+    if (appNodes.length === 0) {
+      // The status bar is always System UI's, so its nodes are named only when nothing else shows.
+      const packages = [
+        ...new Set(
+          shown.map((node) => at(node, "bundleId")).filter((id) => typeof id === "string"),
+        ),
+      ];
+      const labels = shown
+        .map((node) => at(node, "label"))
+        .filter((label): label is string => typeof label === "string" && label.length > 0)
+        .slice(0, 6);
       throw new CouldNotRun(
-        `The app showed nothing within 60s of opening, so its bundle never loaded. Check metro.log and that the emulator reaches Metro at 10.0.2.2, then rerun.`,
+        `The app was not in front 60s after opening. On screen instead: ${packages.join(", ") || "nothing readable"} (${JSON.stringify(labels)}), such as the notification shade, a system dialog or another app. Check the device, then rerun.`,
       );
+    }
     const loadError = appNodes
       .map((node) => at(node, "label"))
       .find(
@@ -913,6 +943,10 @@ async function openApp(
     if (loadError)
       throw new CouldNotRun(
         `The dev client could not load the bundle: "${loadError}". Check metro.log, then rerun.`,
+      );
+    if (!appNodes.some((node) => typeof at(node, "identifier") === "string"))
+      throw new CouldNotRun(
+        `The app was in front but drew nothing of its own within 60s, so its bundle never ran. Check metro.log and that the emulator reaches Metro at 10.0.2.2, then rerun.`,
       );
     throw error;
   }
@@ -1026,6 +1060,10 @@ async function runScenario(
             facts.videos.push(path.relative(runDir, file));
         }
       }
+      // A scenario that left the shade, a share sheet or a picker open must not cover the next one.
+      await resetDevice(device).catch((error: unknown) =>
+        progress(`could not send the device home after the run: ${messageOf(error)}`),
+      );
       if (appearanceChanged) {
         progress(`setting the device back to ${defaultAppearance} appearance`);
         await device(["settings", "appearance", defaultAppearance]).catch(() => null);
