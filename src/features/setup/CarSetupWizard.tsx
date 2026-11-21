@@ -102,10 +102,14 @@ function liveSince(state: AdapterState) {
   return state.status === "ready" ? state.since : null;
 }
 
-/** Back to the screen under the wizard, or the tabs when it is the only screen (first run). */
-function close() {
-  if (router.canGoBack()) router.back();
-  else router.replace("/");
+/**
+ * Leaves the wizard. A rerun goes back to the screen under it. First run leaves for the tabs with
+ * nothing under them, since a link to a guarded route can stack another wizard below this one.
+ */
+function close(firstRun: boolean) {
+  if (!firstRun && router.canGoBack()) return router.back();
+  if (router.canDismiss()) router.dismissAll();
+  router.replace("/");
 }
 
 /**
@@ -170,13 +174,13 @@ export function CarSetupWizard() {
   const later = () =>
     void run("Saving", () => {
       if (firstRun) saveCarSetup({ status: "deferred", step });
-      close();
+      close(firstRun);
     });
 
   const finish = () =>
     void run("Saving setup", () => {
       if (firstRun) completeCarSetup();
-      close();
+      close(firstRun);
     });
 
   const next = stepBeside(step, 1);
