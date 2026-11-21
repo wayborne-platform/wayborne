@@ -1,276 +1,148 @@
-import {
-  Camera,
-  GeoJSONSource,
-  Layer,
-  type LngLatBounds,
-  Map as MapLibreMap,
-  Marker,
-} from "@maplibre/maplibre-react-native";
-import { type ReactElement, useState } from "react";
-import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
+import { useRef } from "react";
+import { StyleSheet, View } from "react-native";
+import MapView, { Callout, type LatLng, Marker, Polyline, type Region } from "react-native-maps";
 import { useCSSVariable, useUniwind } from "uniwind";
-import type { Position } from "@/features/location";
-import { Icon, type IconName } from "@/ui/Icon";
-import type { TripRoute } from "./routeSnap";
+import { useOnChange } from "@/lib/useOnChange";
+import { Icon } from "@/ui/Icon";
+import { badgeLooks, type Bounds, boundsOf, RoutingCredit, type TripMapProps } from "./shared";
 
 /*
- * The trip map, the only code that talks to the map library: MapLibre Native with OpenFreeMap's
- * free vector tiles, which need no key and no account, on both platforms. iOS shows the same map
- * until it moves to Apple Maps behind this component.
+ * The iOS trip map, the only iOS code that talks to a map library: Apple Maps through
+ * react-native-maps with its default provider, as the legacy app drew it, so it needs no key.
+ * Android draws the same props with MapLibre in TripMap.android.tsx. MapKit owns the selection:
+ * tapping a pin or badge opens its callout, tapping the map or another mark closes it.
  */
-
-/** OpenFreeMap's styles: Liberty for the light theme, Dark for the dark one. */
-const styleUrls = {
-  light: "https://tiles.openfreemap.org/styles/liberty",
-  dark: "https://tiles.openfreemap.org/styles/dark",
-} as const;
-
-/** An event pin's colour (combinedEventService.ts getPinColor). */
-export type PinColour = "red" | "orange" | "yellow" | "blue" | "purple";
-
-const pinClasses = {
-  red: "text-pin-speeding",
-  orange: "text-pin-acceleration",
-  yellow: "text-pin-braking",
-  blue: "text-pin-turning",
-  purple: "text-pin-distraction",
-} as const satisfies Record<PinColour, string>;
 
 /**
- * Something drawn at a point that opens a callout when tapped: `label` is what a screen reader
- * says for it, and `callout` the card shown above it while it is selected.
+ * Points kept clear at the screen's edges when framing: the floating title bar with its notice at
+ * the top, and at the bottom Apple's logo and Legal link with the routing chip above them.
  */
-type Mark = {
-  id: string;
-  testID: string;
-  position: Position;
-  label: string;
-  callout: ReactElement;
-};
+const overlayClearance = { top: 160, bottom: 88, left: 16, right: 16 };
 
-/** An event pin. */
-export type MapPin = Mark & { colour: PinColour };
+/** Stacking on the map: event pins above the endpoint badges, as the legacy map ordered them. */
+const layers = { badge: 1, pin: 2 } as const;
 
-/**
- * An endpoint badge: the start flag, the end flag, or one pin for a trip whose start and end are
- * the same fix (MapsScreen.tsx renderEndpointMarker).
- */
-export type MapBadge = Mark & { kind: "start" | "end" | "single" };
-
-const badgeLooks = {
-  start: {
-    icon: "flag-variant",
-    fill: "bg-endpoint-start border-endpoint-start-ink",
-    ink: "text-endpoint-start-ink",
-  },
-  single: {
-    icon: "map-marker",
-    fill: "bg-endpoint-start border-endpoint-start-ink",
-    ink: "text-endpoint-start-ink",
-  },
-  end: {
-    icon: "flag-checkered",
-    fill: "bg-endpoint-end border-endpoint-end-ink",
-    ink: "text-endpoint-end-ink",
-  },
-} as const satisfies Record<MapBadge["kind"], { icon: IconName; fill: string; ink: string }>;
-
-/** The least span framed, in degrees, so a short drive is not a street-level close-up (MIN_REGION_DELTA). */
-const minSpan = 0.003;
-/** Margin around what is drawn, as a factor of its span (REGION_PADDING). */
-const framePadding = 1.4;
-/**
- * Points kept clear at the screen's edges when framing, so the floating title bar with its notice
- * and the attribution chip do not cover a badge or pin. The legacy map framed the whole screen.
- */
-const overlayClearance = { top: 160, bottom: 48, left: 16, right: 16 };
-
-/**
- * The bounds framing every point with the legacy margin, or null with none. Ported from
- * utils/mapRegion.ts boundingRegion without its antimeridian case.
- */
-function boundsOf(points: readonly Position[]): LngLatBounds | null {
-  const [first] = points;
-  if (!first) return null;
-  let south: number = first.latitude;
-  let north: number = first.latitude;
-  let west: number = first.longitude;
-  let east: number = first.longitude;
-  for (const { latitude, longitude } of points) {
-    south = Math.min(south, latitude);
-    north = Math.max(north, latitude);
-    west = Math.min(west, longitude);
-    east = Math.max(east, longitude);
-  }
-  const latitudeSpan = Math.max((north - south) * framePadding, minSpan) / 2;
-  const longitudeSpan = Math.max((east - west) * framePadding, minSpan) / 2;
-  const latitude = (north + south) / 2;
-  const longitude = (east + west) / 2;
+/** A frame's south-west and north-east corners, the two points the camera fits. */
+function corners([west, south, east, north]: Bounds): LatLng[] {
   return [
-    longitude - longitudeSpan,
-    latitude - latitudeSpan,
-    longitude + longitudeSpan,
-    latitude + latitudeSpan,
+    { latitude: south, longitude: west },
+    { latitude: north, longitude: east },
   ];
 }
 
-/** A position as the map library takes it. */
-function lngLat({ longitude, latitude }: Position): [number, number] {
-  return [longitude, latitude];
+/** A frame as a centre and spans, how the map takes its first region before the padded fit. */
+function regionOf([west, south, east, north]: Bounds): Region {
+  return {
+    latitude: (south + north) / 2,
+    longitude: (west + east) / 2,
+    latitudeDelta: north - south,
+    longitudeDelta: east - west,
+  };
+}
+
+/** A colour token's value as the map library takes it, or undefined for its default. */
+function colourOf(token: string | number | undefined) {
+  return typeof token === "string" ? token : undefined;
 }
 
 /**
- * The full-screen map of one trip: the route as one solid line (legacy colour, width 5, round caps
- * and joins), the endpoint badges, and the event pins above them, framed to fit all of them; when
- * a snapped route replaces the recorded one, the frame moves to it over 500 ms. Tapping a pin or
- * badge shows its callout above it, tapping it again or the map hides it, and one shows at a time.
- * The tiles follow the app theme. The attribution chip always credits the tiles and their data,
- * and adds the routing credit while a snapped route is drawn. The trip map screen renders it.
+ * The full-screen map of one trip, with the same props and behaviour as the Android map: the route
+ * as one solid line (legacy colour, width 5, round caps and joins), the endpoint badges, and the
+ * event pins above them as stock pins in their kind's colour, framed to fit all of them; when a
+ * snapped route replaces the recorded one, the frame moves to it. Each mark shows its callout
+ * when tapped. Apple Maps follows the app theme and draws its own logo and Legal link; the chip
+ * above them carries the routing credit while a snapped route is drawn. The trip map screen
+ * renders it.
  */
-export function TripMap({
-  route,
-  badges,
-  pins,
-}: {
-  route: TripRoute;
-  badges: readonly MapBadge[];
-  pins: readonly MapPin[];
-}) {
-  const [selected, setSelected] = useState<string | null>(null);
+export function TripMap({ route, badges, pins }: TripMapProps) {
+  const map = useRef<MapView>(null);
   const { theme } = useUniwind();
   const look = theme === "dark" ? "dark" : "light";
-  const lineColour = useCSSVariable("--color-route-line");
-  const lineWidth = useCSSVariable("--spacing-route-line");
+  const [lineColour, lineWidth, red, orange, yellow, blue, purple] = useCSSVariable([
+    "--color-route-line",
+    "--spacing-route-line",
+    "--color-pin-speeding",
+    "--color-pin-acceleration",
+    "--color-pin-braking",
+    "--color-pin-turning",
+    "--color-pin-distraction",
+  ]);
+  const pinColours = { red, orange, yellow, blue, purple };
   const bounds = boundsOf([
     ...route.points,
     ...badges.map(({ position }) => position),
     ...pins.map(({ position }) => position),
   ]);
-  const [initialBounds] = useState(bounds);
-  const moved = bounds !== null && bounds.some((edge, index) => edge !== initialBounds?.[index]);
-  const toggle = (id: string) => setSelected(selected === id ? null : id);
-  const callouts = [...badges, ...pins].filter(({ id }) => id === selected);
+  const frame = (animated: boolean) => {
+    if (bounds)
+      map.current?.fitToCoordinates(corners(bounds), { edgePadding: overlayClearance, animated });
+  };
+  useOnChange(bounds?.join() ?? "", () => frame(true));
 
   return (
     <View testID={`trip-map-style-${look}`} className="flex-1">
-      <MapLibreMap
+      <MapView
+        ref={map}
         style={styles.map}
-        mapStyle={styleUrls[look]}
-        attribution={false}
-        logo={false}
-        compass={false}
-        onPress={() => setSelected(null)}
+        userInterfaceStyle={look}
+        showsCompass={false}
+        initialRegion={bounds ? regionOf(bounds) : undefined}
+        onMapReady={() => frame(false)}
       >
-        <Camera
-          initialViewState={
-            initialBounds ? { bounds: initialBounds, padding: overlayClearance } : undefined
-          }
-          {...(moved ? { bounds, padding: overlayClearance, duration: 500, easing: "ease" } : {})}
-        />
         {route.points.length > 1 ? (
-          <GeoJSONSource
-            id="trip-route"
-            data={{
-              type: "Feature",
-              properties: {},
-              geometry: { type: "LineString", coordinates: route.points.map(lngLat) },
-            }}
-          >
-            <Layer
-              id="trip-route-line"
-              type="line"
-              layout={{ "line-cap": "round", "line-join": "round" }}
-              paint={{
-                "line-color": typeof lineColour === "string" ? lineColour : undefined,
-                "line-width": Number.parseFloat(String(lineWidth)),
-              }}
-            />
-          </GeoJSONSource>
+          <Polyline
+            coordinates={[...route.points]}
+            strokeColor={colourOf(lineColour)}
+            strokeWidth={Number.parseFloat(String(lineWidth))}
+            lineCap="round"
+            lineJoin="round"
+          />
         ) : null}
         {badges.map((badge) => (
-          <Marker key={badge.id} id={badge.id} lngLat={lngLat(badge.position)} anchor="center">
-            <Pressable
+          <Marker
+            key={badge.id}
+            identifier={badge.id}
+            coordinate={badge.position}
+            zIndex={layers.badge}
+          >
+            <View
               testID={badge.testID}
+              accessible
               accessibilityRole="button"
               accessibilityLabel={badge.label}
-              onPress={() => toggle(badge.id)}
               className={`size-6.5 items-center justify-center rounded-full border-2 ${badgeLooks[badge.kind].fill}`}
             >
               <Icon
                 name={badgeLooks[badge.kind].icon}
                 className={`text-icon-2xs ${badgeLooks[badge.kind].ink}`}
               />
-            </Pressable>
+            </View>
+            <Callout tooltip>{badge.callout}</Callout>
           </Marker>
         ))}
         {pins.map((pin) => (
-          <Marker key={pin.id} id={pin.id} lngLat={lngLat(pin.position)} anchor="bottom">
-            <Pressable
-              testID={pin.testID}
-              accessibilityRole="button"
-              accessibilityLabel={pin.label}
-              onPress={() => toggle(pin.id)}
-            >
-              <Icon name="map-marker" className={`text-icon-pin ${pinClasses[pin.colour]}`} />
-            </Pressable>
-          </Marker>
-        ))}
-        {callouts.map((mark) => (
           <Marker
-            key={`${mark.id}-callout`}
-            id={`${mark.id}-callout`}
-            lngLat={lngLat(mark.position)}
-            anchor="bottom"
-            offset={[0, "colour" in mark ? -42 : -16]}
+            key={pin.id}
+            identifier={pin.id}
+            testID={pin.testID}
+            accessibilityLabel={pin.label}
+            title={pin.label}
+            titleVisibility="hidden"
+            coordinate={pin.position}
+            pinColor={colourOf(pinColours[pin.colour])}
+            zIndex={layers.pin}
           >
-            {mark.callout}
+            <Callout tooltip>{pin.callout}</Callout>
           </Marker>
         ))}
-      </MapLibreMap>
-      <Attribution routed={route.kind === "snapped"} />
-    </View>
-  );
-}
-
-/** One tappable credit that opens its source's page. */
-function Link({ label, url }: { label: string; url: string }) {
-  return (
-    <Text
-      accessibilityRole="link"
-      onPress={() => void Linking.openURL(url).catch(() => undefined)}
-      className="text-attribution text-primary underline"
-    >
-      {label}
-    </Text>
-  );
-}
-
-const openStreetMapCopyright = "https://www.openstreetmap.org/copyright";
-
-/**
- * The credit chip at the bottom left: OpenFreeMap's required tile credit, with each source a
- * link, always; and the legacy routing credit while a snapped route is drawn
- * (MapsScreen.tsx attribution, routeService.ts ROUTE_ATTRIBUTION).
- */
-function Attribution({ routed }: { routed: boolean }) {
-  return (
-    <View
-      testID="trip-map-attribution"
-      className="absolute bottom-safe-offset-2 left-2 max-w-map-chip rounded-bar bg-map-chip px-2 py-1"
-    >
-      <Text testID="trip-map-attribution-tiles" className="text-attribution text-text-secondary">
-        <Link label="OpenFreeMap" url="https://openfreemap.org" />{" "}
-        <Link label="© OpenMapTiles" url="https://www.openmaptiles.org/" /> Data from{" "}
-        <Link label="OpenStreetMap" url={openStreetMapCopyright} />
-      </Text>
-      {routed ? (
-        <Text
-          testID="trip-map-attribution-routing"
-          className="text-attribution text-text-secondary"
+      </MapView>
+      {route.kind === "snapped" ? (
+        <View
+          testID="trip-map-attribution"
+          className="absolute bottom-safe-offset-10 left-2 max-w-map-chip rounded-bar bg-map-chip px-2 py-1"
         >
-          Routing by OSRM · Map data © <Link label="OpenStreetMap" url={openStreetMapCopyright} />{" "}
-          contributors, ODbL
-        </Text>
+          <RoutingCredit />
+        </View>
       ) : null}
     </View>
   );

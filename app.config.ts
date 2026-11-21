@@ -130,9 +130,10 @@ const config = {
         neverForLocation: true,
       },
     ],
-    // The trip map's MapLibre Native, with its defaults: OpenGL on Android and no Google Play
-    // services location engine, so the build pulls in no Google Maps SDK and needs no key.
-    "@maplibre/maplibre-react-native",
+    // No map plugin. Android's MapLibre Native runs on its defaults (OpenGL, no Google Play
+    // services location engine), which its plugin only changes when given options. Its iOS half
+    // would add a Podfile hook that needs the MapLibre pod, which package.json keeps out of iOS.
+    // iOS draws Apple Maps through react-native-maps, which needs no key and no plugin.
   ],
   experiments: {
     typedRoutes: true,
