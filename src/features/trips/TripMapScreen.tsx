@@ -68,7 +68,7 @@ export function TripMapScreen() {
     return (
       <View
         testID="trip-map-no-location"
-        className="flex-1 items-center justify-center bg-background px-8 pt-safe-offset-2.5"
+        className="flex-1 items-center justify-center bg-background px-8 pt-safe-offset-map-bar"
       >
         {state.title !== null ? (
           <Text
@@ -166,7 +166,7 @@ function TripMapView({ detail }: { detail: Extract<MapScreenState, { kind: "map"
         badges={badges}
         pins={pins}
       />
-      <View className="absolute top-safe-offset-2.5 right-6 left-6 rounded-map-bar bg-card p-1.5 shadow-raised">
+      <View className="absolute top-safe-offset-map-bar right-6 left-6 rounded-map-bar bg-card p-1.5 shadow-raised">
         <View className="flex-row items-center">
           <HeaderIconButton
             testID="trip-map-back"

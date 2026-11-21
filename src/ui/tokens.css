@@ -152,6 +152,8 @@
   --spacing-share-dial: 104px;
   /* The trip map's route line width (legacy ROUTE_LINE_WIDTH). */
   --spacing-route-line: 5px;
+  /* The trip map's gap under the status bar (legacy StatusBar.currentHeight + 10). */
+  --spacing-map-bar: 10px;
   /* The widest the trip map's attribution chip grows, as a share of the screen. */
   --spacing-map-chip: 92%;
 
