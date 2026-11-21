@@ -13,9 +13,9 @@ import {
  * After the Wednesday 10:00 commute, files made from its own export are imported one at a time
  * through the dev exchange link, and each is refused with its own "Import failed" message: text
  * that is not JSON, an archive claiming schema version 2, a legacy app archive
- * (`wayborne-trip-data`), a legacy JSON Lines log, and an archive whose first trip is valid (a
- * copy under a new id) but whose second has a speed written as text. That last one proves the
- * whole file is checked before anything is written: its valid first trip is not added. The
+ * (`wayborne-trip-data`), a legacy JSON Lines log, and an archive whose first two trips are valid
+ * (copies under new ids) but whose LAST has a speed written as text. That last one proves the
+ * whole file is checked before anything is written: its two valid trips are not added. The
  * stored rows afterwards equal the rows before, and Settings still reads "1 trip stored.".
  */
 
@@ -76,16 +76,19 @@ const refusals = [
       broken.samples = broken.samples.map((sample, index) =>
         index === 2 ? { ...sample, speedKmh: "fast" } : sample,
       );
-      return JSON.stringify({ ...archive, trips: [withNewId(trip, "e"), broken] });
+      return JSON.stringify({
+        ...archive,
+        trips: [withNewId(trip, "d"), withNewId(trip, "e"), broken],
+      });
     },
     message:
-      "The archive is damaged. Trip 2, sample 3, speedKmh: Invalid input: expected number, received string.",
+      "The archive is damaged. Trip 3, sample 3, speedKmh: Invalid input: expected number, received string.",
   },
 ] as const;
 
 export default {
   description:
-    "Text that is not JSON, a version 2 archive, a legacy app archive, a legacy JSON Lines log, and an archive whose second trip has a speed written as text are each refused with their own message, and the stored trips, samples, events and scores are unchanged.",
+    "Text that is not JSON, a version 2 archive, a legacy app archive, a legacy JSON Lines log, and an archive whose last of three trips has a speed written as text are each refused with their own message, and the stored trips, samples, events and scores are unchanged.",
   startsAt: "home-screen",
   steps: [
     {

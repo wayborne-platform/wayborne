@@ -12,15 +12,28 @@ import {
  * archive goes into the app's documents folder, where the dev exchange link points the picker
  * (the real picker is covered by the round-trip scenario). The first import adds the trip. The
  * second finds a local trip with the same id, keeps it, and adds nothing, and says so with the
- * singular "trip" in both counts.
+ * singular "trip" in both counts. A third import of the same archive laid out differently (the
+ * trips before the header, members in reverse order, indented over many lines) reads the same
+ * way, so the importer's incremental reader does not depend on the exporter's layout.
  */
+
+/** The archive with its trips first, its other members after them in reverse order, indented. */
+function relaidOut(text: string) {
+  const archive: Record<string, unknown> = JSON.parse(text);
+  const { trips, ...header } = archive;
+  return JSON.stringify(
+    { trips, ...Object.fromEntries(Object.entries(header).reverse()) },
+    null,
+    2,
+  );
+}
 
 /** The exported archive's text, carried from the export step to the import steps. */
 const exported = { text: "" };
 
 export default {
   description:
-    "An exported trip imported into a cleared app says '1 trip added. 0 existing trips kept.'; importing the same file again says '0 trips added. 1 existing trip kept.' and Trips still lists 1 trip.",
+    "An exported trip imported into a cleared app says '1 trip added. 0 existing trips kept.'; importing the same file again, and a copy laid out differently, each say '0 trips added. 1 existing trip kept.' and Trips still lists 1 trip.",
   startsAt: "home-screen",
   steps: [
     {
@@ -53,6 +66,15 @@ export default {
       run: async (app) => {
         await importExpecting(app, "0 trips added. 1 existing trip kept.");
         await app.expectText("settings-trip-data-status", "1 trip stored.");
+      },
+    },
+    {
+      name: "The same archive laid out differently reads the same and adds nothing",
+      run: async (app) => {
+        await app.pushText("relaid-out.json", relaidOut(exported.text), "app-documents");
+        await pickWithSeam(app, "relaid-out.json");
+        await app.scrollTo("settings-import-trips");
+        await importExpecting(app, "0 trips added. 1 existing trip kept.");
       },
     },
     {
