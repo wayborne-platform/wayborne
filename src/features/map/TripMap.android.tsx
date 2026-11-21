@@ -2,21 +2,28 @@ import {
   Camera,
   GeoJSONSource,
   Layer,
-  type LngLatBounds,
   Map as MapLibreMap,
   Marker,
 } from "@maplibre/maplibre-react-native";
-import { type ReactElement, useState } from "react";
-import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
+import { useState } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useCSSVariable, useUniwind } from "uniwind";
 import type { Position } from "@/features/location";
-import { Icon, type IconName } from "@/ui/Icon";
-import type { TripRoute } from "./routeSnap";
+import { Icon } from "@/ui/Icon";
+import {
+  badgeLooks,
+  boundsOf,
+  Link,
+  openStreetMapCopyright,
+  pinClasses,
+  RoutingCredit,
+  type TripMapProps,
+} from "./shared";
 
 /*
- * The trip map, the only code that talks to the map library: MapLibre Native with OpenFreeMap's
- * free vector tiles, which need no key and no account, on both platforms. iOS shows the same map
- * until it moves to Apple Maps behind this component.
+ * The Android trip map, the only Android code that talks to a map library: MapLibre Native with
+ * OpenFreeMap's free vector tiles, which need no key and no account. iOS draws the same props
+ * with Apple Maps in TripMap.tsx.
  */
 
 /** OpenFreeMap's styles: Liberty for the light theme, Dark for the dark one. */
@@ -25,94 +32,11 @@ const styleUrls = {
   dark: "https://tiles.openfreemap.org/styles/dark",
 } as const;
 
-/** An event pin's colour (combinedEventService.ts getPinColor). */
-export type PinColour = "red" | "orange" | "yellow" | "blue" | "purple";
-
-const pinClasses = {
-  red: "text-pin-speeding",
-  orange: "text-pin-acceleration",
-  yellow: "text-pin-braking",
-  blue: "text-pin-turning",
-  purple: "text-pin-distraction",
-} as const satisfies Record<PinColour, string>;
-
-/**
- * Something drawn at a point that opens a callout when tapped: `label` is what a screen reader
- * says for it, and `callout` the card shown above it while it is selected.
- */
-type Mark = {
-  id: string;
-  testID: string;
-  position: Position;
-  label: string;
-  callout: ReactElement;
-};
-
-/** An event pin. */
-export type MapPin = Mark & { colour: PinColour };
-
-/**
- * An endpoint badge: the start flag, the end flag, or one pin for a trip whose start and end are
- * the same fix (MapsScreen.tsx renderEndpointMarker).
- */
-export type MapBadge = Mark & { kind: "start" | "end" | "single" };
-
-const badgeLooks = {
-  start: {
-    icon: "flag-variant",
-    fill: "bg-endpoint-start border-endpoint-start-ink",
-    ink: "text-endpoint-start-ink",
-  },
-  single: {
-    icon: "map-marker",
-    fill: "bg-endpoint-start border-endpoint-start-ink",
-    ink: "text-endpoint-start-ink",
-  },
-  end: {
-    icon: "flag-checkered",
-    fill: "bg-endpoint-end border-endpoint-end-ink",
-    ink: "text-endpoint-end-ink",
-  },
-} as const satisfies Record<MapBadge["kind"], { icon: IconName; fill: string; ink: string }>;
-
-/** The least span framed, in degrees, so a short drive is not a street-level close-up (MIN_REGION_DELTA). */
-const minSpan = 0.003;
-/** Margin around what is drawn, as a factor of its span (REGION_PADDING). */
-const framePadding = 1.4;
 /**
  * Points kept clear at the screen's edges when framing, so the floating title bar with its notice
  * and the attribution chip do not cover a badge or pin. The legacy map framed the whole screen.
  */
 const overlayClearance = { top: 160, bottom: 48, left: 16, right: 16 };
-
-/**
- * The bounds framing every point with the legacy margin, or null with none. Ported from
- * utils/mapRegion.ts boundingRegion without its antimeridian case.
- */
-function boundsOf(points: readonly Position[]): LngLatBounds | null {
-  const [first] = points;
-  if (!first) return null;
-  let south: number = first.latitude;
-  let north: number = first.latitude;
-  let west: number = first.longitude;
-  let east: number = first.longitude;
-  for (const { latitude, longitude } of points) {
-    south = Math.min(south, latitude);
-    north = Math.max(north, latitude);
-    west = Math.min(west, longitude);
-    east = Math.max(east, longitude);
-  }
-  const latitudeSpan = Math.max((north - south) * framePadding, minSpan) / 2;
-  const longitudeSpan = Math.max((east - west) * framePadding, minSpan) / 2;
-  const latitude = (north + south) / 2;
-  const longitude = (east + west) / 2;
-  return [
-    longitude - longitudeSpan,
-    latitude - latitudeSpan,
-    longitude + longitudeSpan,
-    latitude + latitudeSpan,
-  ];
-}
 
 /** A position as the map library takes it. */
 function lngLat({ longitude, latitude }: Position): [number, number] {
@@ -127,15 +51,7 @@ function lngLat({ longitude, latitude }: Position): [number, number] {
  * The tiles follow the app theme. The attribution chip always credits the tiles and their data,
  * and adds the routing credit while a snapped route is drawn. The trip map screen renders it.
  */
-export function TripMap({
-  route,
-  badges,
-  pins,
-}: {
-  route: TripRoute;
-  badges: readonly MapBadge[];
-  pins: readonly MapPin[];
-}) {
+export function TripMap({ route, badges, pins }: TripMapProps) {
   const [selected, setSelected] = useState<string | null>(null);
   const { theme } = useUniwind();
   const look = theme === "dark" ? "dark" : "light";
@@ -232,21 +148,6 @@ export function TripMap({
   );
 }
 
-/** One tappable credit that opens its source's page. */
-function Link({ label, url }: { label: string; url: string }) {
-  return (
-    <Text
-      accessibilityRole="link"
-      onPress={() => void Linking.openURL(url).catch(() => undefined)}
-      className="text-attribution text-primary underline"
-    >
-      {label}
-    </Text>
-  );
-}
-
-const openStreetMapCopyright = "https://www.openstreetmap.org/copyright";
-
 /**
  * The credit chip at the bottom left: OpenFreeMap's required tile credit, with each source a
  * link, always; and the legacy routing credit while a snapped route is drawn
@@ -263,15 +164,7 @@ function Attribution({ routed }: { routed: boolean }) {
         <Link label="© OpenMapTiles" url="https://www.openmaptiles.org/" /> Data from{" "}
         <Link label="OpenStreetMap" url={openStreetMapCopyright} />
       </Text>
-      {routed ? (
-        <Text
-          testID="trip-map-attribution-routing"
-          className="text-attribution text-text-secondary"
-        >
-          Routing by OSRM · Map data © <Link label="OpenStreetMap" url={openStreetMapCopyright} />{" "}
-          contributors, ODbL
-        </Text>
-      ) : null}
+      {routed ? <RoutingCredit /> : null}
     </View>
   );
 }
