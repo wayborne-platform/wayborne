@@ -88,6 +88,9 @@
   --color-sheet-rule: rgba(128, 128, 128, 0.18);
   /* The Background Monitoring card's status box: black at 5% in both themes, as the legacy card. */
   --color-status-well: rgba(0, 0, 0, 0.05);
+  /* The share card's route underlay and empty dial track (legacy ShareCards.tsx). */
+  --color-share-route-shadow: rgba(0, 0, 0, 0.45);
+  --color-share-dial-track: rgba(0, 0, 0, 0.35);
 
   --shadow-*: initial;
   --inset-shadow-*: initial;
@@ -121,6 +124,14 @@
   --spacing-adapter-list: 244px;
   /* A bottom sheet's tallest, as a share of the screen. */
   --spacing-sheet-max: 92%;
+  /*
+   * The share card (legacy ShareCards.tsx): a 360 by 450 image, its 200 high route well, and its
+   * 104 dial. The card's drawing code repeats these numbers for its SVG geometry.
+   */
+  --spacing-share-card-width: 360px;
+  --spacing-share-card-height: 450px;
+  --spacing-share-route: 200px;
+  --spacing-share-dial: 104px;
 
   /* Type roles (size / line height / weight). Weight on a role is its default; `font-*` overrides it. */
   --text-title: 34px;
@@ -171,6 +182,19 @@
   /* The Settings menu's "Done". */
   --text-action: 18px;
   --text-action--font-weight: 600;
+  /*
+   * The share card's type (legacy ShareCards.tsx): its heading, its stat values and labels, and
+   * its dial's number (27% of the 104 dial) and label.
+   */
+  --text-share-heading: 17px;
+  --text-share-heading--line-height: 21px;
+  --text-share-stat: 19px;
+  --text-share-label: 9.5px;
+  --tracking-share-label: 0.8px;
+  --text-share-dial: 28.08px;
+  --tracking-share-dial: -0.5px;
+  --text-share-dial-label: 10px;
+  --tracking-share-dial-label: 1.2px;
 
   /* Live's check engine card prints codes in the platform monospace face, as the legacy card did. */
   --font-mono: monospace;
@@ -189,6 +213,8 @@
   /* The check engine sheet's title glyph and its state glyphs (legacy TroubleCodesSheet.tsx). */
   --text-icon-sheet: 26px;
   --text-icon-message: 36px;
+  /* The share card's "no route" glyph. */
+  --text-icon-share: 30px;
 
   /* Radii. Circles use `rounded-full`. */
   --radius-track: 3px;
@@ -289,6 +315,8 @@
       --shadow-accent:
         inset 0 1px 0 rgba(255, 255, 255, 0.3), inset 0 -1px 0 rgba(0, 0, 0, 0.2),
         0 8px 16px -8px rgba(28, 39, 64, 0.45);
+      /* Settings' outlined buttons: a primary glow (legacy SettingsMenu.tsx, opacity 0.5, radius 5). */
+      --shadow-glow: 0 0 5px rgba(30, 88, 216, 0.5);
     }
 
     @variant dark {
@@ -347,6 +375,8 @@
       --shadow-accent:
         inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -1px 0 rgba(0, 0, 0, 0.25),
         0 0 0 1px rgba(0, 0, 0, 0.5), 0 8px 16px -8px rgba(0, 0, 0, 0.6);
+      /* The glow is stronger in dark mode (legacy opacity 0.7, radius 10). */
+      --shadow-glow: 0 0 10px rgba(76, 141, 255, 0.7);
     }
   }
 }
@@ -366,6 +396,15 @@
 
 @utility shadow-accent {
   box-shadow: var(--shadow-accent);
+}
+
+@utility shadow-glow {
+  box-shadow: var(--shadow-glow);
+}
+
+/* Settings' outlined buttons (legacy SettingsMenu.tsx settingButton). */
+@utility border-outline {
+  border-width: 1.5px;
 }
 
 /*

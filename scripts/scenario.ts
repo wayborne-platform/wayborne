@@ -28,11 +28,14 @@ import { renderPage } from "./scenario-page.ts";
 export type Driver = {
   /** Waits until the element with this testID is on screen. Fails the step after `timeoutMs`. */
   waitFor(id: string, timeoutMs?: number): Promise<void>;
-  /** Taps the element with this testID. */
+  /**
+   * Waits up to 5 s for the element with this testID to be on screen, then taps it. One that
+   * never appears fails the step, as an expectation would.
+   */
   press(id: string): Promise<void>;
   /**
-   * Taps the screen 80 px above the element with this testID, at its horizontal centre, such as
-   * the dimmed area over a centred card.
+   * Waits up to 5 s for the element with this testID, then taps the screen 80 px above it, at its
+   * horizontal centre, such as the dimmed area over a centred card.
    */
   pressAbove(id: string): Promise<void>;
   /** Fails the step unless the element with this testID is visible right now. */
@@ -119,6 +122,26 @@ export type Driver = {
    * copy, for a step to count rows in with node:sqlite.
    */
   pullDatabase(name: string): Promise<string>;
+  /** The names of the files in a folder of the app's private data, such as `cache`, sorted. */
+  listAppFiles(folder: string): Promise<string[]>;
+  /**
+   * Copies a file of the app's private data, such as `cache/x.json`, into the run folder as
+   * `name` and returns the copy's path.
+   */
+  pullAppFile(appPath: string, name: string): Promise<string>;
+  /**
+   * Saves `text` in the run folder as `name`, then puts it in the app's documents folder
+   * (`files/<name>`, where the dev exchange link picks from) or the device's shared Download
+   * folder, where the system document picker finds it.
+   */
+  pushText(name: string, text: string, to: "app-documents" | "downloads"): Promise<void>;
+  /** Clears the app's data as a fresh install would, opens it again, and waits for this testID. */
+  clearAppData(waitForId: string): Promise<void>;
+  /**
+   * In the system document picker, waits up to `timeoutMs` for the file with this exact name and
+   * picks it. The tap is held 80 ms: the picker ignores agent-device's plain tap on a file.
+   */
+  pickFile(name: string, timeoutMs?: number): Promise<void>;
 };
 
 /** The system appearances a scenario can put the device in. */
@@ -332,6 +355,22 @@ function makeDriver(
       return null;
     }
   };
+  /** How long an action waits for its target, which a screen just navigated to may not show yet. */
+  const targetWaitMs = 5_000;
+  /**
+   * Waits for the element an action is about to act on. One that never appears fails the step;
+   * a tool or device fault still could not run.
+   */
+  const target = async (id: string) => {
+    try {
+      await device(["wait", selector(id), String(targetWaitMs)], targetWaitMs + 30_000);
+    } catch (error) {
+      if (error instanceof CouldNotRun) throw error;
+      throw new Error(
+        `${id} never appeared within ${targetWaitMs / 1000}s, so it could not be acted on.`,
+      );
+    }
+  };
   return {
     async setAppearance(mode) {
       onAppearance();
@@ -343,9 +382,11 @@ function makeDriver(
       await device(["wait", selector(id), String(timeoutMs)], timeoutMs + 30_000);
     },
     async press(id) {
+      await target(id);
       await device(["press", selector(id)]);
     },
     async pressAbove(id) {
+      await target(id);
       const rect = at(await device(["get", "attrs", selector(id)]), "node", "rect");
       const [x, y, width] = ["x", "y", "width"].map((key) => at(rect, key));
       if (typeof x !== "number" || typeof y !== "number" || typeof width !== "number")
@@ -491,6 +532,81 @@ function makeDriver(
         await writeFile(path.join(dir, file), result);
       }
       return path.join(dir, "wayborne.db");
+    },
+    async listAppFiles(folder) {
+      const listing = await shell(["shell", "run-as", app.appId, "ls", "-1", folder]);
+      return listing
+        .split("\n")
+        .map((line) => line.trim())
+        .filter((line) => line !== "")
+        .toSorted();
+    },
+    async pullAppFile(appPath, name) {
+      const bytes = await execBinary(adb.path, [
+        "-s",
+        adb.serial,
+        "exec-out",
+        "run-as",
+        app.appId,
+        "cat",
+        appPath,
+      ]);
+      const file = path.join(adb.runDir, name);
+      await writeFile(file, bytes);
+      return file;
+    },
+    async pushText(name, text, to) {
+      const local = path.join(adb.runDir, name);
+      await writeFile(local, text);
+      if (to === "downloads") {
+        await shell(["push", local, `/sdcard/Download/${name}`]);
+        // The picker lists what the media store knows, so the new file is indexed first.
+        await shell([
+          "shell",
+          "content",
+          "call",
+          "--uri",
+          "content://media",
+          "--method",
+          "scan_file",
+          "--arg",
+          `/sdcard/Download/${name}`,
+        ]).catch(() => "");
+        return;
+      }
+      const staged = `/data/local/tmp/${name}`;
+      await shell(["push", local, staged]);
+      await shell(["shell", "chmod", "644", staged]);
+      await shell(["shell", "run-as", app.appId, "mkdir", "-p", "files"]);
+      await shell(["shell", "run-as", app.appId, "cp", staged, `files/${name}`]);
+      await shell(["shell", "rm", staged]);
+    },
+    async clearAppData(waitForId) {
+      await device(["settings", "clear-app-state", app.appId]);
+      await this.relaunch(waitForId);
+    },
+    async pickFile(name, timeoutMs = 15_000) {
+      await this.waitForLabel(name, timeoutMs);
+      const rect = at(
+        await device(["get", "attrs", `label=${JSON.stringify(name)}`]),
+        "node",
+        "rect",
+      );
+      const [x, y, width, height] = ["x", "y", "width", "height"].map((key) => at(rect, key));
+      if (
+        typeof x !== "number" ||
+        typeof y !== "number" ||
+        typeof width !== "number" ||
+        typeof height !== "number"
+      )
+        throw new CouldNotRun(`agent-device gave no position for the file ${name}.`);
+      await device([
+        "press",
+        String(Math.round(x + width / 2)),
+        String(Math.round(y + height / 2)),
+        "--hold-ms",
+        "80",
+      ]);
     },
   };
 }

@@ -1,3 +1,4 @@
+import type { Position } from "@/features/location";
 import { deductionsFor, scoreTrip, type TripScore } from "@/features/score";
 import { isTripId } from "./lifecycle";
 import { openTripStorage, type TripSummary } from "./storage";
@@ -9,6 +10,8 @@ export type TripDetail =
       trip: TripSummary;
       score: TripScore;
       factors: ReturnType<typeof deductionsFor>;
+      /** Every located sample's position in order, which the share card draws. */
+      route: readonly Position[];
       /** The wall-clock time of the read, which "Today" and "Yesterday" count from. */
       readAt: number;
     }
@@ -34,6 +37,7 @@ export function loadTripDetail(id: string): TripDetail {
     trip: summary,
     score,
     factors: score.kind === "scored" ? deductionsFor(input, score) : [],
+    route: input.samples.flatMap(({ position }) => position ?? []),
     readAt: Date.now(),
   };
 }

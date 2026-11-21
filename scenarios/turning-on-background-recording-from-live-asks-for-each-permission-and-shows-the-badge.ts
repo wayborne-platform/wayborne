@@ -43,7 +43,7 @@ export default {
           'Set location access to "Always" in Settings to keep logging trips while Wayborne is closed.',
         );
         await app.answerDialog("OK");
-        await app.expectText("live-background", "Turn on background logging");
+        await app.waitForText("live-background", "Turn on background logging");
         await app.expectAbsent("live-background-badge");
       },
     },

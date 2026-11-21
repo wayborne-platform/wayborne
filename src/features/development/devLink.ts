@@ -20,6 +20,7 @@ import { createReplayLocation, type LocationReplay } from "./replayLocation";
 import { createReplayLifecycle, createReplayMotion, noMotion } from "./replayPhone";
 import { type CarCodesName, carCodes } from "./replayTransport";
 import { createStandInCentral, type StandInBehaviour, standInAdapter } from "./standInCentral";
+import { generateArchiveFromLink, replaceExchangeFromLink } from "./tripFiles";
 
 /**
  * A replay a link asks for: the drive, where it plays, when the adapter is out of reach, its
@@ -52,6 +53,9 @@ function isCarCodesName(name: string): name is CarCodesName {
 
 /** The link path this file answers, after the scheme: `dev/scenario?<query>`. */
 const devScenarioPath = /^(?:[a-z][a-z0-9+.-]*:\/\/)?\/?dev\/scenario\/?(?:\?(.*))?$/i;
+/** The trip file links: `dev/exchange?<query>` and `dev/generate-archive?<query>` (see tripFiles.ts). */
+const devFilesPath =
+  /^(?:[a-z][a-z0-9+.-]*:\/\/)?\/?dev\/(exchange|generate-archive)\/?(?:\?(.*))?$/i;
 /** The link that runs the sensor support scan: `dev/sensor-scan`. */
 const devSensorScanPath = /^(?:[a-z][a-z0-9+.-]*:\/\/)?\/?dev\/sensor-scan\/?$/i;
 
@@ -233,7 +237,8 @@ function describeScan(scan: SensorScan) {
 }
 
 /**
- * Handles `wayborne-redo-dev://dev/sensor-scan`: runs the sensor support scan on the session now
+ * Handles the trip file links `dev/exchange` and `dev/generate-archive` (see tripFiles.ts), which
+ * open Settings. Handles `wayborne-redo-dev://dev/sensor-scan`: runs the sensor support scan on the session now
  * and shows its result in an alert titled "Sensor scan", over Live. And handles a dev scenario
  * link such as
  * `wayborne-redo-dev://dev/scenario?drive=synthetic-commute&speed=1&start=30&fault=connection-drops&faultAt=45`:
@@ -244,6 +249,13 @@ function describeScan(scan: SensorScan) {
  * layout, and a pick before then is dropped.
  */
 export function openDevLink(url: string) {
+  const files = devFilesPath.exec(url);
+  if (files) {
+    const query = new URLSearchParams(files[2] ?? "");
+    if (files[1] === "exchange") replaceExchangeFromLink(query);
+    else void generateArchiveFromLink(query);
+    return "/settings";
+  }
   if (devSensorScanPath.test(url)) {
     void scanSensorSupport().then((scan) => Alert.alert("Sensor scan", describeScan(scan)));
     return "/live";

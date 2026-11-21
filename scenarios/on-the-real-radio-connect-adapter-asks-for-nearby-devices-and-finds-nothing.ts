@@ -15,7 +15,6 @@ export default {
       name: "Connect adapter asks for Nearby devices",
       run: async (app) => {
         await app.press("live-tab");
-        await app.waitFor("live-connect");
         await app.press("live-connect");
         await app.answerDialog("Allow");
       },

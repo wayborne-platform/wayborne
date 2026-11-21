@@ -31,6 +31,7 @@ import {
   type UnsafeTurn,
 } from "@/features/score";
 import { type ClockTime, isClockTime } from "@/lib/clock";
+import type { ArchivedTrip } from "./archive";
 import {
   type DriveEvent,
   isTripId,
@@ -428,40 +429,36 @@ function migrate(db: SQLiteDatabase) {
   );
 }
 
+/** One sample as scoring reads it, whether it came from the database or from an archive. */
+type ScoredSample = {
+  at: ClockTime;
+  speedKmh: number;
+  speedLimitMph: PostedMph | null;
+  position: Position | null;
+  fixAt: ClockTime | null;
+  turning: TurningForce | null;
+};
+
 /**
- * What a trip's score and distance are computed from, read from its samples and events in order:
- * each sample's OBD speed, position and its fix time, posted limit and motion snapshot, and each
- * unsafe-turning record and phone event, scored at `threshold`.
+ * What a trip's score and distance are computed from: each sample's OBD speed, position and its
+ * fix time, posted limit and motion snapshot, and each unsafe-turning record and phone event, in
+ * order, scored at `threshold`. Stored trips and imported trips both go through it, so both score
+ * the same way.
  */
-function readSamples(
-  db: SQLiteDatabase,
-  id: TripId,
+function scoringOf(
+  rows: readonly ScoredSample[],
+  events: readonly DriveEvent[],
   utcOffsetMinutes: number | null,
   threshold: Mph,
 ) {
-  const rows = z.array(sampleRow).parse(
-    db.getAllSync(
-      `SELECT at, speed_kmh, latitude, longitude, fix_at, speed_limit_mph, turning_force
-           FROM sample WHERE trip_id = ? ORDER BY seq`,
-      id,
-    ),
-  );
   const samples = rows.map((row) => ({
     at: row.at,
-    speed: toMph(speedInMph({ kmh: row.speed_kmh })),
-    speedLimit: row.speed_limit_mph === null ? null : toMph(row.speed_limit_mph),
-    position: positionColumns.parse(row),
-    fixAt: row.fix_at,
-    turning: row.turning_force,
+    speed: toMph(speedInMph({ kmh: row.speedKmh })),
+    speedLimit: row.speedLimitMph === null ? null : toMph(row.speedLimitMph),
+    position: row.position,
+    fixAt: row.fixAt,
+    turning: row.turning,
   }));
-  const events = z
-    .array(eventRow)
-    .parse(
-      db.getAllSync(
-        "SELECT at, kind, turning_force, latitude, longitude FROM trip_event WHERE trip_id = ? ORDER BY seq",
-        id,
-      ),
-    );
   const input = {
     samples,
     turns: events.flatMap((event): UnsafeTurn[] =>
@@ -475,6 +472,65 @@ function readSamples(
   } satisfies ScoringInput;
   const positions = samples.flatMap(({ position }) => position ?? []);
   return { input, distance: tripDistance(positions) };
+}
+
+/** A trip's scoring input and distance, read from its stored samples and events. */
+function readSamples(
+  db: SQLiteDatabase,
+  id: TripId,
+  utcOffsetMinutes: number | null,
+  threshold: Mph,
+) {
+  const rows = z
+    .array(sampleRow)
+    .parse(
+      db.getAllSync(
+        `SELECT at, speed_kmh, latitude, longitude, fix_at, speed_limit_mph, turning_force
+           FROM sample WHERE trip_id = ? ORDER BY seq`,
+        id,
+      ),
+    )
+    .map((row): ScoredSample => ({
+      at: row.at,
+      speedKmh: row.speed_kmh,
+      speedLimitMph: row.speed_limit_mph,
+      position: positionColumns.parse(row),
+      fixAt: row.fix_at,
+      turning: row.turning_force,
+    }));
+  const events = z
+    .array(eventRow)
+    .parse(
+      db.getAllSync(
+        "SELECT at, kind, turning_force, latitude, longitude FROM trip_event WHERE trip_id = ? ORDER BY seq",
+        id,
+      ),
+    );
+  return scoringOf(rows, events, utcOffsetMinutes, threshold);
+}
+
+/** An archive trip's scoring input and distance, from its parsed values, without reading it back. */
+function archivedScoring(trip: ArchivedTrip, threshold: Mph) {
+  const placed = (point: { latitude: number; longitude: number } | null) => {
+    if (point === null) return null;
+    const position = toPosition(point.latitude, point.longitude);
+    if (position === null) throw new Error("An archive position is out of range.");
+    return position;
+  };
+  const rows = trip.samples.map((sample): ScoredSample => ({
+    at: sample.at,
+    speedKmh: sample.speedKmh,
+    speedLimitMph: sample.speedLimitMph,
+    position: placed(sample.position),
+    fixAt: sample.position?.fixAt ?? null,
+    turning: sample.turningForce,
+  }));
+  const events = trip.events.map((event): DriveEvent =>
+    event.kind === "unsafe-turn"
+      ? { kind: event.kind, at: event.at, force: event.turningForce }
+      : { kind: event.kind, at: event.at, position: placed(event.position) },
+  );
+  return scoringOf(rows, events, trip.utcOffsetMinutes, threshold);
 }
 
 /** The list's view of a score. */
@@ -499,7 +555,16 @@ function storeScore(db: SQLiteDatabase, id: TripId, threshold: Mph) {
   const row = z
     .object({ utc_offset_minutes: z.number().int().nullable() })
     .parse(db.getFirstSync("SELECT utc_offset_minutes FROM trip WHERE id = ?", id));
-  const { input, distance } = readSamples(db, id, row.utc_offset_minutes, threshold);
+  storeFacts(db, id, readSamples(db, id, row.utc_offset_minutes, threshold), threshold);
+}
+
+/** Scores a trip from its scoring input and stores the facts, as `storeScore` describes. */
+function storeFacts(
+  db: SQLiteDatabase,
+  id: TripId,
+  { input, distance }: ReturnType<typeof scoringOf>,
+  threshold: Mph,
+) {
   const tripScore = scoreTrip(input);
   const facts = tripScore.kind === "scored" ? storedFactsOf(tripScore) : null;
   db.runSync(
@@ -678,6 +743,171 @@ function insertSample(db: SQLiteDatabase, id: TripId, sample: Sample) {
   );
 }
 
+/** A stored sample as an archive holds it. */
+const archivedSampleRow = z
+  .object({
+    at: clockTime,
+    speed_kmh: z.number().int().nonnegative(),
+    rpm: z.number(),
+    throttle_percent: z.number(),
+    latitude: z.number().nullable(),
+    longitude: z.number().nullable(),
+    fix_at: clockTime.nullable(),
+    speed_limit_mph: postedMph.nullable(),
+    turning_force: turningForce.nullable(),
+  })
+  .transform((row): ArchivedTrip["samples"][number] => ({
+    at: row.at,
+    speedKmh: row.speed_kmh,
+    rpm: row.rpm,
+    throttlePercent: row.throttle_percent,
+    position:
+      row.latitude === null || row.longitude === null
+        ? null
+        : { latitude: row.latitude, longitude: row.longitude, fixAt: row.fix_at },
+    speedLimitMph: row.speed_limit_mph,
+    turningForce: row.turning_force,
+  }));
+
+/** A stored trip row as an archive holds it, before its samples and events are added. */
+const archivedTripRow = z.object({
+  id: tripId,
+  adapter: z.string(),
+  started_at: clockTime,
+  last_sample_at: clockTime,
+  ended_at: clockTime.nullable(),
+  utc_offset_minutes: z.number().int().nullable(),
+  start_place: z.string().nullable(),
+  end_place: z.string().nullable(),
+  places_resolved: z.union([z.literal(0), z.literal(1)]),
+});
+
+/** Reads one stored trip, its samples and its events as an archive trip. */
+function archivedTripOf(db: SQLiteDatabase, row: z.infer<typeof archivedTripRow>): ArchivedTrip {
+  const samples = z.array(archivedSampleRow).parse(
+    db.getAllSync(
+      `SELECT at, speed_kmh, rpm, throttle_percent, latitude, longitude, fix_at, speed_limit_mph,
+           turning_force FROM sample WHERE trip_id = ? ORDER BY seq`,
+      row.id,
+    ),
+  );
+  const events = z
+    .array(eventRow)
+    .parse(
+      db.getAllSync(
+        "SELECT at, kind, turning_force, latitude, longitude FROM trip_event WHERE trip_id = ? ORDER BY seq",
+        row.id,
+      ),
+    )
+    .map((event): ArchivedTrip["events"][number] =>
+      event.kind === "unsafe-turn"
+        ? { kind: event.kind, at: event.at, turningForce: event.force }
+        : {
+            kind: event.kind,
+            at: event.at,
+            position: event.position && {
+              latitude: event.position.latitude,
+              longitude: event.position.longitude,
+            },
+          },
+    );
+  return {
+    id: row.id,
+    adapter: row.adapter,
+    startedAt: row.started_at,
+    lastSampleAt: row.last_sample_at,
+    endedAt: row.ended_at,
+    utcOffsetMinutes: row.utc_offset_minutes,
+    places: row.places_resolved === 1 ? { start: row.start_place, end: row.end_place } : null,
+    samples,
+    events,
+  };
+}
+
+/** The trips to read into an archive: one by id, or every trip. */
+export type ArchiveScope = { kind: "trip"; id: TripId } | { kind: "history" };
+
+/**
+ * How an import's write went: trips added, and trips skipped because a local trip has the same id;
+ * or nothing written because a trip is open.
+ */
+type ImportWrite = { kind: "written"; added: number; kept: number } | { kind: "trip-open" };
+
+/**
+ * Inserts archive trips the device does not have, in the order `trips` yields them, and scores
+ * each at `threshold` from its parsed values. A trip whose id exists locally is kept as it is. A
+ * trip with no end ends at its last reading, so an import never opens a trip. Writes nothing while
+ * a trip is open. A trip's samples go in as one JSON array that SQLite expands with `json_each`,
+ * so 1,800 samples cross into native code as one value instead of 19,800. Called inside one
+ * transaction, so a throw from `trips` or a statement leaves nothing written.
+ */
+function insertArchivedTrips(
+  db: SQLiteDatabase,
+  trips: Iterable<ArchivedTrip>,
+  threshold: Mph,
+): ImportWrite {
+  if (db.getFirstSync("SELECT 1 FROM trip WHERE ended_at IS NULL") !== null)
+    return { kind: "trip-open" };
+  const exists = db.prepareSync("SELECT 1 FROM trip WHERE id = ?");
+  const samples = db.prepareSync(
+    `INSERT INTO sample (trip_id, seq, at, speed_kmh, rpm, throttle_percent, latitude, longitude,
+       fix_at, speed_limit_mph, turning_force)
+     SELECT ?, key, json_extract(value, '$.at'), json_extract(value, '$.speedKmh'),
+       json_extract(value, '$.rpm'), json_extract(value, '$.throttlePercent'),
+       json_extract(value, '$.position.latitude'), json_extract(value, '$.position.longitude'),
+       json_extract(value, '$.position.fixAt'), json_extract(value, '$.speedLimitMph'),
+       json_extract(value, '$.turningForce')
+     FROM json_each(?)`,
+  );
+  const event = db.prepareSync(
+    `INSERT INTO trip_event (trip_id, seq, at, kind, turning_force, latitude, longitude)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  );
+  try {
+    let added = 0;
+    let kept = 0;
+    for (const trip of trips) {
+      if (exists.executeSync(trip.id).getFirstSync() !== null) {
+        kept += 1;
+        continue;
+      }
+      db.runSync(
+        `INSERT INTO trip (id, adapter, started_at, last_sample_at, ended_at, utc_offset_minutes,
+           start_place, end_place, places_resolved) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        trip.id,
+        trip.adapter,
+        trip.startedAt,
+        trip.lastSampleAt,
+        trip.endedAt ?? trip.lastSampleAt,
+        trip.utcOffsetMinutes,
+        trip.places?.start ?? null,
+        trip.places?.end ?? null,
+        trip.places === null ? 0 : 1,
+      );
+      samples.executeSync(trip.id, JSON.stringify(trip.samples));
+      trip.events.forEach((row, seq) => {
+        const position = row.kind === "unsafe-turn" ? null : row.position;
+        event.executeSync(
+          trip.id,
+          seq,
+          row.at,
+          row.kind,
+          row.kind === "unsafe-turn" ? row.turningForce : null,
+          position?.latitude ?? null,
+          position?.longitude ?? null,
+        );
+      });
+      storeFacts(db, trip.id, archivedScoring(trip, threshold), threshold);
+      added += 1;
+    }
+    return { kind: "written", added, kept };
+  } finally {
+    exists.finalizeSync();
+    samples.finalizeSync();
+    event.finalizeSync();
+  }
+}
+
 /** The whole interface to trips on the device. */
 export type TripStorage = {
   /** Mints a new trip id from SQLite's random source. */
@@ -719,6 +949,16 @@ export type TripStorage = {
   writeSetting: (key: string, value: string) => Stored<null>;
   /** Deletes a device setting, so it reads as never set. Deleting a missing one does nothing. */
   removeSetting: (key: string) => Stored<null>;
+  /** The ids of the trips in scope, oldest first; an unknown id reads none. */
+  archiveTripIds: (scope: ArchiveScope) => Stored<readonly TripId[]>;
+  /** One trip with its samples and events as an archive holds it, or null when no trip has this id. */
+  archiveTrip: (id: TripId) => Stored<ArchivedTrip | null>;
+  /**
+   * Adds the archive trips `trips` yields that the device does not have and scores them, as one
+   * transaction: all of them or, on any failure (a throw from `trips` included), none. Never
+   * touches an existing trip, and writes nothing while a trip is open.
+   */
+  importTrips: (trips: Iterable<ArchivedTrip>) => Stored<ImportWrite>;
 };
 
 /** The database once it opened. A failed open is not kept, so the next call tries again. */
@@ -860,6 +1100,35 @@ export function openTripStorage(): Stored<TripStorage> {
           if (key === thresholdKey) throw new Error("The threshold cannot be removed.");
           db.runSync("DELETE FROM setting WHERE key = ?", key);
           return null;
+        }),
+      archiveTripIds: (scope) =>
+        attempt(() =>
+          z
+            .array(idRow)
+            .parse(
+              db.getAllSync(
+                `SELECT id FROM trip ${scope.kind === "trip" ? "WHERE id = ?" : ""} ORDER BY started_at`,
+                ...(scope.kind === "trip" ? [scope.id] : []),
+              ),
+            )
+            .map(({ id }) => id),
+        ),
+      archiveTrip: (id) =>
+        attempt(() => {
+          const row = db.getFirstSync(
+            `SELECT id, adapter, started_at, last_sample_at, ended_at, utc_offset_minutes,
+               start_place, end_place, places_resolved FROM trip WHERE id = ?`,
+            id,
+          );
+          return row === null ? null : archivedTripOf(db, archivedTripRow.parse(row));
+        }),
+      importTrips: (trips) =>
+        attempt(() => {
+          let result: ImportWrite = { kind: "trip-open" };
+          db.withTransactionSync(() => {
+            result = insertArchivedTrips(db, trips, threshold);
+          });
+          return result;
         }),
     };
   });

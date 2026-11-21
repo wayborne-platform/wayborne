@@ -1,8 +1,9 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { Alert, Pressable, ScrollView, Text, View } from "react-native";
 import { loadTripDetail, type TripDetail, tripDurationMinutes } from "@/features/drive";
 import type { CoachingTip, FactorKey } from "@/features/score";
+import { ShareCardHost, shareTripArchive, shareTripCard } from "@/features/sharing";
 import { bandStyles } from "@/ui/band";
 import { ExpandableRow } from "@/ui/ExpandableRow";
 import { Icon, type IconName } from "@/ui/Icon";
@@ -45,8 +46,8 @@ function close() {
 /**
  * The trip screen, opened from a trip row or a `/trip/<id>` link above the tabs. It reads the
  * trip once when it opens and shows the legacy trip detail: the score dial and blurb, duration,
- * distance and events, the score breakdown whose factors open to their deductions, driving
- * habits, coaching, and trip stats. A malformed or unknown id shows a not-found state. The close
+ * distance and events, "Share" and "Export data", the score breakdown whose factors open to
+ * their deductions, driving habits, coaching, and trip stats. A malformed or unknown id shows a not-found state. The close
  * control and Android back return to the list. Rendered by `app/trip/[id].tsx`.
  */
 export function TripScreen() {
@@ -108,6 +109,112 @@ export function TripScreen() {
   );
 }
 
+/**
+ * The legacy secondary actions row under the quick stats: "Share", which shares the trip's share
+ * card image, and "Export data", which shares the trip as an archive file. Each reads
+ * "Opening..." while it runs and alerts with the legacy copy when it fails. The legacy "View on
+ * map" button above them is left out until the trip map exists.
+ */
+function TripActions({ detail }: { detail: Extract<TripDetail, { status: "found" }> }) {
+  const [sharing, setSharing] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const { trip, score, route } = detail;
+
+  const share = async () => {
+    if (sharing) return;
+    setSharing(true);
+    const base = {
+      startedAt: trip.startedAt,
+      route,
+      miles: trip.distance ?? 0,
+      minutes: tripDurationMinutes(trip),
+    };
+    try {
+      await shareTripCard(
+        score.kind === "scored"
+          ? {
+              ...base,
+              kind: "scored",
+              score: score.score,
+              band: score.band.name,
+              eventCount: score.events.count,
+            }
+          : { ...base, kind: "unscored" },
+      );
+    } catch (error) {
+      // Capture errors are native ("Failed to snapshot view tag 123"), so the detail goes to the log.
+      console.warn("Could not share the trip card:", error);
+      Alert.alert("Unable to share", "The trip image could not be shared.");
+    } finally {
+      setSharing(false);
+    }
+  };
+
+  const exportTrip = async () => {
+    if (exporting) return;
+    setExporting(true);
+    const result = await shareTripArchive({ kind: "trip", id: trip.id });
+    setExporting(false);
+    if (!result.ok) Alert.alert("Export failed", result.message);
+  };
+
+  return (
+    <View className="mt-4 flex-row gap-2.5">
+      <ActionButton
+        testID="trip-share"
+        icon="share-variant-outline"
+        label={sharing ? "Opening..." : "Share"}
+        accessibilityLabel="Share trip summary"
+        busy={sharing}
+        onPress={() => void share()}
+      />
+      <ActionButton
+        testID="trip-export"
+        icon="file-export-outline"
+        label={exporting ? "Opening..." : "Export data"}
+        accessibilityLabel="Export trip data"
+        busy={exporting}
+        onPress={() => void exportTrip()}
+      />
+      <ShareCardHost />
+    </View>
+  );
+}
+
+/** A raised button with a primary icon and label, 44pt high, sharing its row (legacy shareCta). */
+function ActionButton({
+  testID,
+  icon,
+  label,
+  accessibilityLabel,
+  busy,
+  onPress,
+}: {
+  testID: string;
+  icon: IconName;
+  label: string;
+  accessibilityLabel: string;
+  busy: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      accessibilityState={{ busy, disabled: busy }}
+      disabled={busy}
+      onPress={onPress}
+      className="min-h-11 flex-1 flex-row items-center justify-center gap-1.5 rounded-button bg-card shadow-raised active:opacity-60"
+    >
+      <Icon name={icon} className="text-icon-xs text-primary" />
+      <Text testID={`${testID}-label`} className="text-body font-semibold text-primary">
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
 /** Everything under the header for a trip that was found. One factor is open at a time. */
 function TripBody({ detail }: { detail: Extract<TripDetail, { status: "found" }> }) {
   const [openFactor, setOpenFactor] = useState<FactorKey | null>(null);
@@ -145,6 +252,7 @@ function TripBody({ detail }: { detail: Extract<TripDetail, { status: "found" }>
         </View>
       ) : null}
       <MetricTiles testID="trip-quick-stats" tiles={tiles} className="mt-5" />
+      <TripActions detail={detail} />
       {score.kind === "scored" ? (
         <>
           <SectionHeading
