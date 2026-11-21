@@ -130,6 +130,9 @@ const config = {
         neverForLocation: true,
       },
     ],
+    // The trip map's MapLibre Native, with its defaults: OpenGL on Android and no Google Play
+    // services location engine, so the build pulls in no Google Maps SDK and needs no key.
+    "@maplibre/maplibre-react-native",
   ],
   experiments: {
     typedRoutes: true,

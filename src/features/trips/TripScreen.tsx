@@ -46,7 +46,7 @@ function close() {
 /**
  * The trip screen, opened from a trip row or a `/trip/<id>` link above the tabs. It reads the
  * trip once when it opens and shows the legacy trip detail: the score dial and blurb, duration,
- * distance and events, "Share" and "Export data", the score breakdown whose factors open to
+ * distance and events, "View on map", "Share" and "Export data", the score breakdown whose factors open to
  * their deductions, driving habits, coaching, and trip stats. A malformed or unknown id shows a not-found state. The close
  * control and Android back return to the list. Rendered by `app/trip/[id].tsx`.
  */
@@ -110,10 +110,10 @@ export function TripScreen() {
 }
 
 /**
- * The legacy secondary actions row under the quick stats: "Share", which shares the trip's share
- * card image, and "Export data", which shares the trip as an archive file. Each reads
- * "Opening..." while it runs and alerts with the legacy copy when it fails. The legacy "View on
- * map" button above them is left out until the trip map exists.
+ * The legacy actions under the quick stats: "View on map", which opens the trip map over this
+ * screen, then a row of "Share", which shares the trip's share card image, and "Export data",
+ * which shares the trip as an archive file. Each of those reads "Opening..." while it runs and
+ * alerts with the legacy copy when it fails.
  */
 function TripActions({ detail }: { detail: Extract<TripDetail, { status: "found" }> }) {
   const [sharing, setSharing] = useState(false);
@@ -159,25 +159,36 @@ function TripActions({ detail }: { detail: Extract<TripDetail, { status: "found"
   };
 
   return (
-    <View className="mt-4 flex-row gap-2.5">
-      <ActionButton
-        testID="trip-share"
-        icon="share-variant-outline"
-        label={sharing ? "Opening..." : "Share"}
-        accessibilityLabel="Share trip summary"
-        busy={sharing}
-        onPress={() => void share()}
-      />
-      <ActionButton
-        testID="trip-export"
-        icon="file-export-outline"
-        label={exporting ? "Opening..." : "Export data"}
-        accessibilityLabel="Export trip data"
-        busy={exporting}
-        onPress={() => void exportTrip()}
-      />
-      <ShareCardHost />
-    </View>
+    <>
+      <Pressable
+        testID="trip-view-map"
+        accessibilityRole="button"
+        onPress={() => router.push({ pathname: "/trip/[id]/map", params: { id: trip.id } })}
+        className="mt-4 mb-2.5 min-h-12.5 flex-row items-center justify-center gap-2 rounded-button bg-primary shadow-accent active:opacity-60"
+      >
+        <Icon name="map" className="text-icon-sm text-primary-on" />
+        <Text className="text-headline font-semibold text-primary-on">View on map</Text>
+      </Pressable>
+      <View className="flex-row gap-2.5">
+        <ActionButton
+          testID="trip-share"
+          icon="share-variant-outline"
+          label={sharing ? "Opening..." : "Share"}
+          accessibilityLabel="Share trip summary"
+          busy={sharing}
+          onPress={() => void share()}
+        />
+        <ActionButton
+          testID="trip-export"
+          icon="file-export-outline"
+          label={exporting ? "Opening..." : "Export data"}
+          accessibilityLabel="Export trip data"
+          busy={exporting}
+          onPress={() => void exportTrip()}
+        />
+        <ShareCardHost />
+      </View>
+    </>
   );
 }
 
