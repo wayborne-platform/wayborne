@@ -880,8 +880,10 @@ export type TripStorage = {
   writeSetting: (key: string, value: string) => Stored<null>;
   /** Deletes a device setting, so it reads as never set. Deleting a missing one does nothing. */
   removeSetting: (key: string) => Stored<null>;
-  /** The trips in scope with their samples and events, oldest first; an unknown id reads none. */
-  archiveTrips: (scope: ArchiveScope) => Stored<readonly ArchivedTrip[]>;
+  /** The ids of the trips in scope, oldest first; an unknown id reads none. */
+  archiveTripIds: (scope: ArchiveScope) => Stored<readonly TripId[]>;
+  /** One trip with its samples and events as an archive holds it, or null when no trip has this id. */
+  archiveTrip: (id: TripId) => Stored<ArchivedTrip | null>;
   /**
    * Adds archive trips the device does not have and scores them, as one transaction: all of
    * them or, on any failure, none. Never touches an existing trip or the open one.
@@ -1029,20 +1031,27 @@ export function openTripStorage(): Stored<TripStorage> {
           db.runSync("DELETE FROM setting WHERE key = ?", key);
           return null;
         }),
-      archiveTrips: (scope) =>
+      archiveTripIds: (scope) =>
         attempt(() =>
           z
-            .array(archivedTripRow)
+            .array(idRow)
             .parse(
               db.getAllSync(
-                `SELECT id, adapter, started_at, last_sample_at, ended_at, utc_offset_minutes,
-                   start_place, end_place, places_resolved FROM trip
-                   ${scope.kind === "trip" ? "WHERE id = ?" : ""} ORDER BY started_at`,
+                `SELECT id FROM trip ${scope.kind === "trip" ? "WHERE id = ?" : ""} ORDER BY started_at`,
                 ...(scope.kind === "trip" ? [scope.id] : []),
               ),
             )
-            .map((row) => archivedTripOf(db, row)),
+            .map(({ id }) => id),
         ),
+      archiveTrip: (id) =>
+        attempt(() => {
+          const row = db.getFirstSync(
+            `SELECT id, adapter, started_at, last_sample_at, ended_at, utc_offset_minutes,
+               start_place, end_place, places_resolved FROM trip WHERE id = ?`,
+            id,
+          );
+          return row === null ? null : archivedTripOf(db, archivedTripRow.parse(row));
+        }),
       importTrips: (trips) =>
         attempt(() => {
           let result: Imported = { added: 0, kept: 0 };

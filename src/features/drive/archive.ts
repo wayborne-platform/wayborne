@@ -160,14 +160,33 @@ export type ArchiveRefusal =
   /** `problem` names where and what, for example "Trip 2, sample 14, speedKmh: ...". */
   | { reason: "malformed"; problem: string };
 
-/** The header fields of an archive written now by this app. */
-export function archiveHeader(appVersion: string | null) {
+/** Everything in an archive but its trips. */
+export type ArchiveHeader = Omit<TripArchive, "trips">;
+
+/** The header of an archive of `kind` written now by this app. */
+export function archiveHeader(kind: TripArchive["kind"], appVersion: string | null): ArchiveHeader {
   return {
     format: archiveFormat,
     schemaVersion: archiveSchemaVersion,
+    kind,
     exportedAt: new Date().toISOString(),
     appVersion,
-  } as const;
+  };
+}
+
+/**
+ * An archive's JSON text in pieces: the header, then one piece per trip as `trips` yields it, then
+ * the close. Joined, the pieces are exactly `JSON.stringify` of the archive, but a large history
+ * never has to exist as one string or one value. A `trip` archive must be given exactly one trip.
+ */
+export function* archiveText(header: ArchiveHeader, trips: Iterable<ArchivedTrip>) {
+  yield `${JSON.stringify(header).slice(0, -1)},"trips":[`;
+  let separator = "";
+  for (const trip of trips) {
+    yield separator + JSON.stringify(trip);
+    separator = ",";
+  }
+  yield "]}";
 }
 
 /** The words for an issue's path: `["trips", 1, "samples", 13, "speedKmh"]` reads "Trip 2, sample 14, speedKmh". */
