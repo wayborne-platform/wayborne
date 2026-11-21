@@ -128,7 +128,7 @@ const monitorStatus: Command<Lamp> = {
 /**
  * Splits a reply's lines into one byte message per ECU answer. A single frame is one line. A
  * multi-frame answer (three or more codes on CAN) comes in one of two shapes. A standard ELM327
- * prints a byte-count line such as `00A`, then `0:` and `1:` segments. The WiCAN firmware, with
+ * prints a byte-count line such as `00A`, then `0:` and `1:` segments. The WayCAN firmware, with
  * headers off, prints neither: its first line is the length's low byte, the response id and five
  * more bytes, and every following line is seven bytes of a consecutive frame, padding included
  * (waycan-firmware elm327.c:879-909). Both are trimmed to the length.

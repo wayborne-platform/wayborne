@@ -22,7 +22,7 @@ export default {
         await app.press("live-background");
         await app.expectDialog("Enable Background Monitoring");
         await app.expectDialog(
-          "Wayborne can keep trip logging active when you switch apps if background permissions are allowed. Keep the paired WiCAN in range. This may affect battery life.",
+          "Wayborne can keep trip logging active when you switch apps if background permissions are allowed. Keep the paired WayCAN in range. This may affect battery life.",
         );
       },
     },
@@ -73,7 +73,7 @@ export default {
         await app.scrollTo("settings-background-warning");
         await app.expectText(
           "settings-background-description",
-          "Background tasks are enabled. Keep the paired WiCAN nearby for vehicle data; GPS can continue trip logging when it is unavailable.",
+          "Background tasks are enabled. Keep the paired WayCAN nearby for vehicle data; GPS can continue trip logging when it is unavailable.",
         );
         await app.expectText("settings-background-last-update", "Last Update: Never");
         await app.expectText(

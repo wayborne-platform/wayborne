@@ -61,7 +61,7 @@ export function adapterPresent({ playhead, away }: AdapterReplay) {
 }
 
 /*
- * Timing and bytes follow the WiCAN firmware (waycan-firmware, main/). Paths and lines are noted
+ * Timing and bytes follow the WayCAN firmware (waycan-firmware, main/). Paths and lines are noted
  * where each value is used.
  */
 
@@ -155,7 +155,7 @@ function isoTpFrames(message: readonly number[]) {
 }
 
 /**
- * A transport that plays a drive through a virtual WiCAN in ELM327 mode. It answers the commands
+ * A transport that plays a drive through a virtual WayCAN in ELM327 mode. It answers the commands
  * the session sends with the bytes the firmware sends, split into 20-byte notifications on 40 ms
  * connection events. Every delay and the drive's time run on the playhead's clock, so a faster
  * clock replays the same drive faster. The drive starts when it first connects, unless pinned.

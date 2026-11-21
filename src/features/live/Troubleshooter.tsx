@@ -97,7 +97,7 @@ export function Troubleshooter({ visible, onClose }: { visible: boolean; onClose
   const adapter = adapterCheck(state);
   const adapterName =
     state.status === "disconnected" || state.status === "unavailable"
-      ? (saved?.name ?? "WiCAN adapter")
+      ? (saved?.name ?? "WayCAN adapter")
       : state.adapter;
 
   const close = () => {
@@ -114,7 +114,7 @@ export function Troubleshooter({ visible, onClose }: { visible: boolean; onClose
         status: "failed",
         message:
           outcome.problem === null
-            ? "Connect a WiCAN adapter first."
+            ? "Connect a WayCAN adapter first."
             : problemMessage(outcome.problem),
       });
   };
@@ -139,7 +139,7 @@ export function Troubleshooter({ visible, onClose }: { visible: boolean; onClose
       visible={visible}
       onClose={close}
       title="Check the connection"
-      subtitle="Wayborne tests Bluetooth, WiCAN, and the vehicle before live data starts."
+      subtitle="Wayborne tests Bluetooth, WayCAN, and the vehicle before live data starts."
       closeLabel="Close connection checks"
     >
       <View className="gap-2.5">

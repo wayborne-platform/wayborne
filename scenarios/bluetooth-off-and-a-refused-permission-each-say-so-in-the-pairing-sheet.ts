@@ -10,7 +10,7 @@ const link = (central: string) =>
  */
 export default {
   description:
-    "With Bluetooth off the pairing sheet shows 'No adapter found' and 'Bluetooth is turned off.'; with Bluetooth permission refused it shows 'Allow Nearby devices so Wayborne can find the WiCAN.' Live stays Disconnected in both.",
+    "With Bluetooth off the pairing sheet shows 'No adapter found' and 'Bluetooth is turned off.'; with Bluetooth permission refused it shows 'Allow Nearby devices so Wayborne can find the WayCAN.' Live stays Disconnected in both.",
   startsAt: "home-screen",
   steps: [
     {
@@ -30,7 +30,7 @@ export default {
         await app.press("pairing-close");
         await app.waitForText(
           "live-connection",
-          "Disconnected. Pair a WiCAN adapter to start live data and trip logging.",
+          "Disconnected. Pair a WayCAN adapter to start live data and trip logging.",
         );
       },
     },
@@ -42,7 +42,7 @@ export default {
         await app.press("live-connect");
         await app.waitForText(
           "pairing-error",
-          "Allow Nearby devices so Wayborne can find the WiCAN.",
+          "Allow Nearby devices so Wayborne can find the WayCAN.",
         );
         await app.expectText("pairing-empty-title", "No adapter found");
       },

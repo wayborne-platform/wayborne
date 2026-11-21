@@ -16,7 +16,7 @@ export default {
         await app.press("home-codes");
         await app.waitForText(
           "codes-state",
-          "Connect your adapter. Plug in your WiCAN and turn the ignition on, then try again.",
+          "Connect your adapter. Plug in your WayCAN and turn the ignition on, then try again.",
         );
         await app.expectText("codes-subtitle", "Fault codes from your car's computer");
         await app.expectAbsent("codes-row-0");

@@ -57,7 +57,7 @@ export function BackgroundMonitoringCard() {
     if (on) {
       Alert.alert(
         "Enable Background Monitoring",
-        "Wayborne can keep trip logging active when you switch apps if background permissions are allowed. Keep the paired WiCAN nearby. This may affect battery life.",
+        "Wayborne can keep trip logging active when you switch apps if background permissions are allowed. Keep the paired WayCAN nearby. This may affect battery life.",
         [
           { text: "Cancel", style: "cancel" },
           { text: "Enable", onPress: () => void turnOn() },
@@ -104,7 +104,7 @@ export function BackgroundMonitoringCard() {
         className="mb-3 text-subtitle text-text-secondary"
       >
         {enabled
-          ? "Background tasks are enabled. Keep the paired WiCAN nearby for vehicle data; GPS can continue trip logging when it is unavailable."
+          ? "Background tasks are enabled. Keep the paired WayCAN nearby for vehicle data; GPS can continue trip logging when it is unavailable."
           : "Enable to keep trip logging active when switching apps, subject to phone background limits."}
       </Text>
       <View className="mt-2 rounded-chip bg-status-well p-3">

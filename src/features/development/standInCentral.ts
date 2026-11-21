@@ -8,14 +8,14 @@ import {
 import { type AdapterReplay, adapterPresent, createReplayTransport } from "./replayTransport";
 
 /**
- * What the stand-in radio does: `adapter` has one WiCAN in range that plays the replay,
+ * What the stand-in radio does: `adapter` has one WayCAN in range that plays the replay,
  * `nothing` finds no adapter, `bluetooth-off` has the radio off, and `permission-refused` has the
  * driver refuse Bluetooth permission.
  */
 export type StandInBehaviour = "adapter" | "nothing" | "bluetooth-off" | "permission-refused";
 
 /** The id the stand-in's adapter advertises under. */
-const standInId = "replay-wican";
+const standInId = "replay-waycan";
 
 function standInAdapterId(): AdapterId {
   if (!isAdapterId(standInId)) throw new Error("The stand-in adapter id is empty.");
@@ -23,7 +23,7 @@ function standInAdapterId(): AdapterId {
 }
 
 /** The stand-in's one adapter, as a scan reports it. */
-export const standInAdapter = { id: standInAdapterId(), name: "Replay WiCAN" };
+export const standInAdapter = { id: standInAdapterId(), name: "Replay WayCAN" };
 
 /** When a scan hears the adapter, and the signal it reports. */
 const heardAfterMs = 1_000;

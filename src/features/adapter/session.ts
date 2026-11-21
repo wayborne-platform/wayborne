@@ -165,9 +165,9 @@ export function watchAdapter(listener: (state: AdapterState, clock: Clock) => vo
   });
 }
 
-/** The name a found or saved adapter shows: what it advertises, or "WiCAN" and its id's last four (legacy deviceName). */
+/** The name a found or saved adapter shows: what it advertises, or "WayCAN" and its id's last four (legacy deviceName). */
 function adapterLabel(adapter: { id: AdapterId; name: string | null }) {
-  return adapter.name ?? `WiCAN ${adapter.id.slice(-4).toUpperCase()}`;
+  return adapter.name ?? `WayCAN ${adapter.id.slice(-4).toUpperCase()}`;
 }
 
 /** Bluetooth access as the problem it is, or null when it is on. */

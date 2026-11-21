@@ -9,7 +9,7 @@ import type { Scenario } from "../scripts/scenario.ts";
  */
 export default {
   description:
-    "A replayed drive connects, its adapter goes out of reach mid-drive, Live shows 'Waiting for Replay WiCAN' with 'Retry now', the session reconnects by itself once the adapter is back, and Trips shows one trip.",
+    "A replayed drive connects, its adapter goes out of reach mid-drive, Live shows 'Waiting for Replay WayCAN' with 'Retry now', the session reconnects by itself once the adapter is back, and Trips shows one trip.",
   startsAt: "home-screen",
   steps: [
     {
@@ -24,7 +24,7 @@ export default {
     {
       name: "The link drops and Live waits with the retry control",
       run: async (app) => {
-        await app.waitForText("live-connection", /^Waiting for Replay WiCAN\./, 20_000);
+        await app.waitForText("live-connection", /^Waiting for Replay WayCAN\./, 20_000);
         await app.expectVisible("live-retry");
         await app.expectText("live-connect", "Adapter setup");
       },

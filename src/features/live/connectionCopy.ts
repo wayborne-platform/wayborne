@@ -5,15 +5,15 @@ import type { BluetoothProblem, CommandError, LostProblem } from "@/features/ada
 export function describeError(error: CommandError) {
   switch (error.kind) {
     case "timeout":
-      return `WiCAN timed out after ${error.command}`;
+      return `WayCAN timed out after ${error.command}`;
     case "refused":
-      return `WiCAN rejected ${error.command}`;
+      return `WayCAN rejected ${error.command}`;
     case "adapter-error":
-      return `WiCAN returned ${error.message}`;
+      return `WayCAN returned ${error.message}`;
     case "malformed":
-      return `WiCAN returned a short PID ${error.command.slice(2)} response`;
+      return `WayCAN returned a short PID ${error.command.slice(2)} response`;
     case "closed":
-      return "WiCAN telemetry channel failed";
+      return "WayCAN telemetry channel failed";
   }
 }
 
@@ -33,12 +33,12 @@ export function problemMessage(problem: LostProblem | BluetoothProblem) {
   switch (problem.reason) {
     case "bluetooth_permission":
       return Platform.OS === "android"
-        ? "Allow Nearby devices so Wayborne can find the WiCAN."
-        : "Allow Bluetooth so Wayborne can connect to the WiCAN.";
+        ? "Allow Nearby devices so Wayborne can find the WayCAN."
+        : "Allow Bluetooth so Wayborne can connect to the WayCAN.";
     case "bluetooth_unavailable":
       return radioMessages[problem.bluetooth];
     case "adapter_unreachable":
-      return "WiCAN connection timed out.";
+      return "WayCAN connection timed out.";
     case "adapter_not_found":
       return "The saved adapter is not in range.";
     case "adapter_not_responding":

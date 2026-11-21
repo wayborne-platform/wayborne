@@ -20,7 +20,7 @@ export default {
       name: "A saved adapter goes out of reach",
       run: async (app) => {
         await app.openLink(goneLink);
-        await app.waitForText("live-connection", /^Waiting for Replay WiCAN\./, 20_000);
+        await app.waitForText("live-connection", /^Waiting for Replay WayCAN\./, 20_000);
       },
     },
     {
@@ -40,7 +40,7 @@ export default {
       run: async (app) => {
         await app.waitForText(
           "live-connection",
-          "Disconnected. Pair a WiCAN adapter to start live data and trip logging.",
+          "Disconnected. Pair a WayCAN adapter to start live data and trip logging.",
         );
         await app.expectText("live-connect", "Connect adapter");
         await app.expectAbsent("live-retry");
@@ -55,7 +55,7 @@ export default {
         await app.idle(8_000);
         await app.expectText(
           "live-connection",
-          "Disconnected. Pair a WiCAN adapter to start live data and trip logging.",
+          "Disconnected. Pair a WayCAN adapter to start live data and trip logging.",
         );
         await app.expectText("live-connect", "Connect adapter");
       },

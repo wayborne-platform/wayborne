@@ -98,7 +98,7 @@ function Content({ state }: { state: CheckEngine }) {
         icon="bluetooth-off"
         iconClassName="text-text-secondary"
         title="Connect your adapter"
-        body="Plug in your WiCAN and turn the ignition on, then try again."
+        body="Plug in your WayCAN and turn the ignition on, then try again."
       />
     ) : (
       <StateMessage

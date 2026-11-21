@@ -8,7 +8,7 @@ import type { Scenario } from "../scripts/scenario.ts";
  */
 export default {
   description:
-    "With the stand-in radio in place, Live's 'Connect adapter' opens 'Nearby adapters', the Replay WiCAN appears, choosing it closes the sheet and shows the 'Connected!' banner, Live reads live speed, and Trips shows the finished drive as one trip.",
+    "With the stand-in radio in place, Live's 'Connect adapter' opens 'Nearby adapters', the Replay WayCAN appears, choosing it closes the sheet and shows the 'Connected!' banner, Live reads live speed, and Trips shows the finished drive as one trip.",
   startsAt: "home-screen",
   steps: [
     {
@@ -19,7 +19,7 @@ export default {
         );
         await app.waitForText(
           "live-connection",
-          "Disconnected. Pair a WiCAN adapter to start live data and trip logging.",
+          "Disconnected. Pair a WayCAN adapter to start live data and trip logging.",
         );
         await app.expectText("live-connect", "Connect adapter");
         await app.expectAbsent("live-retry");
@@ -34,7 +34,7 @@ export default {
       run: async (app) => {
         await app.press("live-connect");
         await app.waitFor("pairing-title");
-        await app.waitForText("pairing-adapter-0", "Connect to Replay WiCAN");
+        await app.waitForText("pairing-adapter-0", "Connect to Replay WayCAN");
         await app.expectText("pairing-count", "1 found");
       },
     },
@@ -52,7 +52,7 @@ export default {
         await app.expectAbsent("pairing");
         await app.waitForText(
           "live-connection",
-          /^Connected\. Receiving live OBD data from Replay WiCAN\./,
+          /^Connected\. Receiving live OBD data from Replay WayCAN\./,
         );
         await app.waitForText("live-readout-speed", /^Speed \d+ miles per hour$/);
         await app.expectAbsent("live-connect");

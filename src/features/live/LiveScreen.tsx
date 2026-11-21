@@ -25,7 +25,7 @@ import { PairingSheet } from "./PairingSheet";
 import { SpeedChart } from "./SpeedChart";
 
 const setupSteps = [
-  "Plug the WiCAN into the OBD-II port.",
+  "Plug the WayCAN into the OBD-II port.",
   "Turn the ignition on.",
   "Tap Connect adapter and choose it from the list.",
 ] as const;
@@ -124,7 +124,7 @@ export function LiveScreen() {
 function confirmBackgroundOn() {
   Alert.alert(
     "Enable Background Monitoring",
-    "Wayborne can keep trip logging active when you switch apps if background permissions are allowed. Keep the paired WiCAN in range. This may affect battery life.",
+    "Wayborne can keep trip logging active when you switch apps if background permissions are allowed. Keep the paired WayCAN in range. This may affect battery life.",
     [
       { text: "Cancel", style: "cancel" },
       {
@@ -221,7 +221,7 @@ function ConnectionPanel({ state, actions }: { state: AdapterState; actions: Rea
           icon="bluetooth-off"
           tone="neutral"
           title="Disconnected"
-          message="Pair a WiCAN adapter to start live data and trip logging."
+          message="Pair a WayCAN adapter to start live data and trip logging."
         />
       );
     case "connecting":
