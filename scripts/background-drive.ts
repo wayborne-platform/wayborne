@@ -66,6 +66,28 @@ export async function turnOnFromLive(app: Driver) {
   await app.waitForText("live-background-badge", "Background logging on");
 }
 
+/**
+ * Waits until the app says the location service runs (Settings' "Location Updates: Registered"),
+ * then returns to Live. The service starts after the trip opens on the first reading, and Android
+ * refuses to start it once the app is in the background, so a scenario that leaves the app right
+ * after a drive starts waits here first. Expects the drive connected on Live.
+ */
+export async function waitForBackgroundService(app: Driver) {
+  await app.press("home-tab");
+  await app.press("home-settings");
+  await app.waitFor("settings-menu");
+  await app.scrollTo("settings-background-location-updates");
+  await app.waitForText(
+    "settings-background-location-updates",
+    "Location Updates: Registered",
+    15_000,
+  );
+  await app.press("settings-done");
+  await app.waitFor("home-screen");
+  await app.press("live-tab");
+  await app.waitForText("live-connection", /^Connected\./, 15_000);
+}
+
 /** One trip as storage holds it, times in epoch milliseconds. */
 type StoredTrip = {
   id: string;
