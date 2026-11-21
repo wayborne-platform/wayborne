@@ -9,6 +9,7 @@ import {
   toPosition,
   unknownLimit,
 } from "@/features/location";
+import type { RouteSnapper } from "@/features/map";
 import type { Cancel } from "@/lib/clock";
 import type { DrivePoint, DriveTimeline } from "../../../fixtures/drives/drive";
 import { type Playhead, sampleIndex } from "./playhead";
@@ -18,6 +19,7 @@ const placeRadiusMetres = 50;
 /** The accuracy every replayed fix reports. */
 const replayAccuracyMetres = 5;
 
+/** A fixture point as a position. A point out of range is a broken fixture, so it throws. */
 function positionOf({ latitude, longitude }: DrivePoint) {
   const position = toPosition(latitude, longitude);
   if (position === null)
@@ -124,5 +126,16 @@ export function createReplayLocation(
       replay.kind === "route" && replay.limits === "route"
         ? fixtureLimits(drive, positions)
         : { limitAt: async () => unknownLimit },
+  };
+}
+
+/**
+ * The trip map's route snapper for a replay: the drive's own route, as a matched route, whatever
+ * trace it is asked about, or none for a drive without a route. No network.
+ */
+export function createReplayRouteSnapper(drive: DriveTimeline): RouteSnapper {
+  const points = drive.route?.positions.map(positionOf) ?? [];
+  return {
+    snap: async () => (points.length >= 2 ? { kind: "snapped", source: "matched", points } : null),
   };
 }
