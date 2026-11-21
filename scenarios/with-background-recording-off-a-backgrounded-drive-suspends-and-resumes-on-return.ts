@@ -70,7 +70,9 @@ export default {
           throw new Error(`Expected one trip, found ${trips.length}.`);
         if (trip.id !== tripId || trip.suspendedAt !== null || trip.endedAt !== null)
           throw new Error("The same trip should be recording again.");
-        if (samples.some(({ at }) => at > leftAt && at < backAt))
+        // The emulator's clock stamps the first reading back and drifts up to about a second
+        // behind the host's, so that reading may read just before `backAt`.
+        if (samples.some(({ at }) => at > leftAt && at < backAt - 1_500))
           throw new Error("The stretch away should have no samples.");
         const resumed = samples.find(({ at }) => at >= backAt);
         if (!resumed) throw new Error("The trip should record again on return.");
