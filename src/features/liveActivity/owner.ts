@@ -12,7 +12,7 @@ import type { Miles } from "@/features/location";
 import { appVisible, watchAppVisibility } from "@/features/phone";
 import { formatDistance, formatDuration } from "@/features/trips";
 import { bandStyles } from "@/ui/band";
-import { type Cancel, type Clock, type ClockTime, wallTimeOf } from "@/lib/clock";
+import { type Cancel, type Clock, type ClockTime, toWallTime } from "@/lib/clock";
 import {
   type ActivityContent,
   type ActivityRecord,
@@ -84,11 +84,12 @@ function spokenMinutes(minutes: number) {
 /** The layout's props for some content, with its times moved onto the wall clock. */
 function propsOf(content: ActivityContent, clock: Clock): TripActivityProps {
   const palette = paletteFor(content);
+  const wall = toWallTime(clock);
   switch (content.phase) {
     case "recording":
       return {
         phase: "recording",
-        startedAt: wallTimeOf(clock, content.startedAt),
+        startedAt: wall(content.startedAt),
         events: content.events,
         ...lineOf(content.distance, content.events),
         palette,
@@ -96,8 +97,8 @@ function propsOf(content: ActivityContent, clock: Clock): TripActivityProps {
     case "held":
       return {
         phase: "held",
-        droppedAt: wallTimeOf(clock, content.droppedAt),
-        heldUntil: wallTimeOf(clock, content.heldUntil),
+        droppedAt: wall(content.droppedAt),
+        heldUntil: wall(content.heldUntil),
         palette,
       };
     case "finished": {
@@ -117,7 +118,7 @@ function propsOf(content: ActivityContent, clock: Clock): TripActivityProps {
 
 /** A wall-clock date for a time on `clock`, or null for none. */
 function dateOf(clock: Clock, at: ClockTime | null) {
-  return at === null ? null : new Date(wallTimeOf(clock, at));
+  return at === null ? null : new Date(toWallTime(clock)(at));
 }
 
 /**

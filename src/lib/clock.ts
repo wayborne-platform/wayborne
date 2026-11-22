@@ -109,13 +109,15 @@ export function acceleratedClock(speed: number, from: number, reading = from): C
 }
 
 /**
- * The wall-clock epoch milliseconds at which `clock` reads, or read, `at`, for handing a time to
- * the OS, which only knows the wall clock (an iOS Live Activity timer). Exact on the system clock,
- * where a ClockTime already is wall time. On a sped-up replay clock it keeps only the distance from
- * now, not the replay's rate, so a system-drawn timer there runs at real speed.
+ * A converter from times on `clock` to wall-clock epoch milliseconds, for handing times to the OS,
+ * which only knows the wall clock (an iOS Live Activity timer). It measures the offset once, so
+ * times converted together keep their exact distance. The identity on the system clock, where a
+ * ClockTime already is wall time. On a sped-up replay clock it keeps distances from now but not the
+ * replay's rate, so a system-drawn timer there runs at real speed.
  */
-export function wallTimeOf(clock: Clock, at: ClockTime) {
-  return Date.now() + (at - clock.now());
+export function toWallTime(clock: Clock) {
+  const shift = Date.now() - clock.now();
+  return (at: ClockTime) => at + shift;
 }
 
 /** The wall clock. Everything outside a dev replay runs on it. */
