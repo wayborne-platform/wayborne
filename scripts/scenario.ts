@@ -11,7 +11,9 @@
  * done once for all of them. Each scenario writes artifacts/scenarios/<runId>/ (index.html,
  * report.json, metro.log, install.log, video, screenshots) and prints one JSON line on stdout.
  * A scenario that could not run is run once more, and its line and page give the first attempt's
- * reason; one that failed is never run again. Exits with the worst final outcome: 0 all passed,
+ * reason; one that failed is never run again. When a step finds a known system dialog over the
+ * app (only those in `knownDialogs`), the driver accepts it, retries once, and the page and the
+ * JSON line say so. Exits with the worst final outcome: 0 all passed,
  * 1 one failed, 2 one could not run. Progress goes to stderr.
  */
 import { type ChildProcess, spawn } from "node:child_process";
@@ -207,7 +209,12 @@ type Facts = {
   logs: string[];
   /** Set when this run is the second attempt of a scenario that could not run. */
   firstAttempt: FirstAttempt | null;
+  /** Each known system dialog the driver accepted, with the step it covered (see `knownDialogs`). */
+  acceptedDialogs: AcceptedDialog[];
 };
+
+/** A known system dialog the driver accepted: which one, the button, and the step it covered. */
+export type AcceptedDialog = { dialog: string; button: string; step: string };
 /** report.json, and what index.html shows. */
 export type Report = Outcome & Facts & { durationMs: number };
 
@@ -340,6 +347,21 @@ function agentDevice(command: string) {
 }
 type AgentDevice = ReturnType<typeof agentDevice>;
 
+/**
+ * System dialogs that can cover the app through no action of a scenario, and the button that
+ * answers them as the emulator's usual setup would. Only these are ever answered by the driver.
+ * Google Play services' Location Accuracy prompt shows when location starts while the device's
+ * "Location Accuracy" setting is off, which an emulator restart resets.
+ */
+const knownDialogs = [
+  {
+    name: "Google Play services' Location Accuracy prompt",
+    panel: "com.google.android.gms:id/parentPanel",
+    text: "your device will need to use Location Accuracy",
+    button: "Turn on",
+  },
+] as const;
+
 /** Whether an element's text satisfies an expectation: equal to a string, or matching a pattern. */
 function textMatches(actual: string, expected: string | RegExp) {
   return typeof expected === "string" ? actual === expected : expected.test(actual);
@@ -364,6 +386,7 @@ function makeDriver(
   adb: { path: string; serial: string; runDir: string },
   firstRun: FirstRun,
   onAppearance: () => void,
+  onDialogAccepted: (dialog: string, button: string) => void,
 ): Driver {
   /** Runs adb against the bound device and resolves its stdout. Anything but exit 0 could not run. */
   const shell = async (args: readonly string[]) => {
@@ -385,6 +408,54 @@ function makeDriver(
       return null;
     }
   };
+  /**
+   * Answers a known system dialog (`knownDialogs`) when one is in front, matched by its package's
+   * panel, its text and its button, and resolves whether it did. Anything else is left alone.
+   */
+  const answerKnownDialog = async () => {
+    const nodes = at(await device(["snapshot", "--force-full"]), "nodes");
+    const shown = Array.isArray(nodes) ? nodes : [];
+    const has = (key: string, value: string) =>
+      shown.some((node) => {
+        const field = at(node, key);
+        return typeof field === "string" && field.includes(value);
+      });
+    const dialog = knownDialogs.find(
+      ({ panel, text, button }) =>
+        has("identifier", panel) && has("label", text) && has("label", button),
+    );
+    if (!dialog) return false;
+    await device(["press", `label=${JSON.stringify(dialog.button)}`]);
+    progress(`accepted ${dialog.name} with "${dialog.button}"`);
+    onDialogAccepted(dialog.name, dialog.button);
+    // A tap while the dialog is still closing goes nowhere, so the retry waits for it to go.
+    const deadline = Date.now() + 10_000;
+    while (Date.now() < deadline) {
+      const gone = await device(["is", "absent", selector(dialog.panel)]).then(
+        () => true,
+        (error: unknown) => {
+          if (error instanceof CouldNotRun) throw error;
+          return false;
+        },
+      );
+      if (gone) break;
+      await sleep(250);
+    }
+    await sleep(500);
+    return true;
+  };
+  /**
+   * Runs an expectation, and when it fails because a known system dialog covers the app, answers
+   * that dialog and runs it once more. Any other failure, and a second one, stands.
+   */
+  const pastKnownDialogs = async <T>(expect: () => Promise<T>): Promise<T> => {
+    try {
+      return await expect();
+    } catch (error) {
+      if (error instanceof CouldNotRun || !(await answerKnownDialog())) throw error;
+      return expect();
+    }
+  };
   /** How long an action waits for its target, which a screen just navigated to may not show yet. */
   const targetWaitMs = 5_000;
   /**
@@ -393,13 +464,36 @@ function makeDriver(
    */
   const target = async (id: string) => {
     try {
-      await device(["wait", selector(id), String(targetWaitMs)], targetWaitMs + 30_000);
+      await pastKnownDialogs(() =>
+        device(["wait", selector(id), String(targetWaitMs)], targetWaitMs + 30_000),
+      );
     } catch (error) {
       if (error instanceof CouldNotRun) throw error;
       throw new Error(
         `${id} never appeared within ${targetWaitMs / 1000}s, so it could not be acted on.`,
       );
     }
+  };
+  /** `waitForText` without the known-dialog retry. */
+  const waitForTextOnce = async (id: string, text: string | RegExp, timeoutMs: number) => {
+    const deadline = Date.now() + timeoutMs;
+    let last = await textOf(id);
+    while (last === null || !textMatches(last, text)) {
+      if (Date.now() > deadline)
+        throw new Error(
+          `${id} did not show ${String(text)} within ${timeoutMs / 1000}s. Last seen: ${last === null ? "not on screen" : JSON.stringify(last)}.`,
+        );
+      await sleep(250);
+      last = await textOf(id);
+    }
+  };
+  /** `expectText` without the known-dialog retry. */
+  const expectTextOnce = async (id: string, text: string | RegExp) => {
+    const actual = await textOf(id);
+    if (actual === null || !textMatches(actual, text))
+      throw new Error(
+        `${id} should show ${String(text)} but shows ${actual === null ? "nothing (not on screen)" : JSON.stringify(actual)}.`,
+      );
   };
   return {
     async setAppearance(mode) {
@@ -409,7 +503,9 @@ function makeDriver(
       await sleep(1_500);
     },
     async waitFor(id, timeoutMs = 10_000) {
-      await device(["wait", selector(id), String(timeoutMs)], timeoutMs + 30_000);
+      await pastKnownDialogs(() =>
+        device(["wait", selector(id), String(timeoutMs)], timeoutMs + 30_000),
+      );
     },
     async press(id) {
       await target(id);
@@ -445,23 +541,10 @@ function makeDriver(
       await this.waitFor(waitForId, 60_000);
     },
     async waitForText(id, text, timeoutMs = 10_000) {
-      const deadline = Date.now() + timeoutMs;
-      let last = await textOf(id);
-      while (last === null || !textMatches(last, text)) {
-        if (Date.now() > deadline)
-          throw new Error(
-            `${id} did not show ${String(text)} within ${timeoutMs / 1000}s. Last seen: ${last === null ? "not on screen" : JSON.stringify(last)}.`,
-          );
-        await sleep(250);
-        last = await textOf(id);
-      }
+      await pastKnownDialogs(() => waitForTextOnce(id, text, timeoutMs));
     },
     async expectText(id, text) {
-      const actual = await textOf(id);
-      if (actual === null || !textMatches(actual, text))
-        throw new Error(
-          `${id} should show ${String(text)} but shows ${actual === null ? "nothing (not on screen)" : JSON.stringify(actual)}.`,
-        );
+      await pastKnownDialogs(() => expectTextOnce(id, text));
     },
     async idle(ms) {
       await sleep(ms);
@@ -1029,9 +1112,12 @@ async function runScenario(
     videos: [],
     logs: [],
     firstAttempt,
+    acceptedDialogs: [],
   };
   let recording = false;
   let appearanceChanged = false;
+  /** The step running now, which a known dialog the driver answers is recorded against. */
+  let currentStep = "";
   let outcome: Outcome;
   try {
     if ("failed" in shared) throw new CouldNotRun(shared.failed);
@@ -1047,6 +1133,7 @@ async function runScenario(
       () => {
         appearanceChanged = true;
       },
+      (dialog, button) => facts.acceptedDialogs.push({ dialog, button, step: currentStep }),
     );
     const steps = [
       {
@@ -1074,6 +1161,7 @@ async function runScenario(
       const base = `${String(index + 1).padStart(2, "0")}-${slug(step.name)}`;
       const stepStart = Date.now();
       progress(`${name} step ${index + 1}/${steps.length}: ${step.name}`);
+      currentStep = step.name;
       try {
         await step.run(driver);
         await device(["screenshot", path.join(runDir, `${base}.png`)]);
@@ -1241,6 +1329,9 @@ async function main() {
           ...(report.firstAttempt === null
             ? { attempts: 1 }
             : { attempts: 2, firstAttemptReason: report.firstAttempt.reason }),
+          ...(report.acceptedDialogs.length === 0
+            ? {}
+            : { acceptedDialogs: report.acceptedDialogs }),
           page: path.join(repo, "artifacts/scenarios", report.runId, "index.html"),
           durationMs: report.durationMs,
         }),

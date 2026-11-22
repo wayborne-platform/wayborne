@@ -74,6 +74,11 @@ export async function renderPage(report: Report, readSnapshot: (file: string) =>
       ? ""
       : `<p>${report.outcome === "passed" ? "Passed on a second attempt" : "Second attempt"}. The <a href="../${escape(report.firstAttempt.runId)}/index.html">first attempt</a> could not run:</p>
 <pre class="error">${escape(report.firstAttempt.reason)}</pre>`;
+  const dialogs =
+    report.acceptedDialogs.length === 0
+      ? ""
+      : `<p>The driver accepted a known system dialog that covered the app:</p>
+<ul>${report.acceptedDialogs.map(({ dialog, button, step }) => `<li>${escape(dialog)}, with "${escape(button)}", during "${escape(step)}"</li>`).join("")}</ul>`;
   const commit =
     report.commit === null
       ? "unknown"
@@ -127,6 +132,7 @@ a { color: inherit; }
 <p><span class="outcome ${report.outcome}">${outcomeLabels[report.outcome]}</span></p>
 ${reason}
 ${retried}
+${dialogs}
 <dl>
 <dt>Commit</dt><dd>${commit}</dd>
 <dt>Device</dt><dd>${escape(report.device ?? "none")}</dd>
