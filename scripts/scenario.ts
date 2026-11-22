@@ -47,6 +47,17 @@ export type Driver = {
   /** Fails the step unless the element with this testID is on screen and enabled, or disabled. */
   expectEnabled(id: string, enabled: boolean): Promise<void>;
   /**
+   * One accessibility attribute of the element with this testID as agent-device reports it, or
+   * null when it has none, such as `checked`, or `contentDescription`, where Android reports an
+   * element's accessible value (`accessibilityValue.text`). Fails the step when it is not on screen.
+   */
+  attribute(id: string, name: string): Promise<string | number | boolean | null>;
+  /**
+   * Waits up to `timeoutMs` until another app is in front of this one, such as the browser a link
+   * opened, without reading anything of it. Fails the step if this app stays in front.
+   */
+  waitForOtherApp(timeoutMs?: number): Promise<void>;
+  /**
    * Switches the device to light or dark appearance and gives the app a moment to redraw.
    * A run that calls it leaves the device in light appearance when it ends.
    */
@@ -527,6 +538,31 @@ function makeDriver(
     },
     async expectEnabled(id, enabled) {
       await device(["is", "exists", `${selector(id)} enabled=${enabled}`]);
+    },
+    async attribute(id, name) {
+      await target(id);
+      const value = at(await device(["get", "attrs", selector(id)]), "node", name);
+      return typeof value === "string" || typeof value === "number" || typeof value === "boolean"
+        ? value
+        : null;
+    },
+    async waitForOtherApp(timeoutMs = 15_000) {
+      const deadline = Date.now() + timeoutMs;
+      for (;;) {
+        const nodes = at(await device(["snapshot", "--force-full"]), "nodes");
+        const packages = (Array.isArray(nodes) ? nodes : []).map((node) => at(node, "bundleId"));
+        // System UI's status bar is always there; anything else that is not this app is in front.
+        if (
+          !packages.includes(app.appId) &&
+          packages.some((name) => typeof name === "string" && name !== "com.android.systemui")
+        )
+          return;
+        if (Date.now() > deadline)
+          throw new Error(
+            `No other app came in front of ${app.appId} within ${timeoutMs / 1000}s.`,
+          );
+        await sleep(500);
+      }
     },
     async openLink(url) {
       await device(["open", app.appId, url]);

@@ -155,14 +155,15 @@ export function OnboardingScreen() {
 
 /**
  * One of the checkbox row's document links, in the primary colour and bold (legacy
- * LegalInlineLinks), opening its page in the browser. Screen readers hear a link with where it goes.
+ * LegalInlineLinks), opening its page in the browser. Its accessible value is the address, so
+ * screen readers hear where the link goes.
  */
 function LegalLink({ testID, link }: { testID: string; link: { label: string; url: string } }) {
   return (
     <Text
       testID={testID}
       accessibilityRole="link"
-      accessibilityHint={`Opens ${link.url}`}
+      accessibilityValue={{ text: link.url }}
       onPress={() => void Linking.openURL(link.url)}
       className="text-note font-semibold text-primary"
     >

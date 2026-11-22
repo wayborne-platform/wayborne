@@ -1,26 +1,18 @@
-import type { Driver, Scenario } from "../scripts/scenario.ts";
+import type { Scenario } from "../scripts/scenario.ts";
 
 /**
- * Chrome on a fresh emulator opens on its own welcome screens before the page. Each is tapped
- * away when it shows; when it does not, the short wait simply runs out.
- */
-async function passChromeWelcome(app: Driver) {
-  for (const label of ["Use without an account", "No thanks"])
-    await app.pressText(label, 4_000).catch(() => undefined);
-}
-
-/**
- * A cleared app meets first run for real (`firstRun: "shown"`). Each document link is tapped once:
- * the placeholder page opens in the browser, whose address bar names it, and back returns.
+ * A cleared app meets first run for real (`firstRun: "shown"`). Each document link's address is
+ * read inside the app, from its accessible value. One tap checks that a link really leaves the
+ * app, without reading the browser, whose own first-run screens the app does not control.
  */
 export default {
   description:
-    "A new install opens on 'Welcome to Wayborne' with the four consent lines and the Terms and Privacy links. 'Continue' before ticking the box shows 'Please accept the Terms and Privacy Policy to continue.' and stays. Each link opens its placeholder page (example.com/terms, example.com/privacy) and back returns. Ticking the box and 'Continue' opens car setup at 'Step 1 of 5: Connect'.",
+    "A new install opens on 'Welcome to Wayborne' with the four consent lines. 'Continue' before ticking the box shows 'Please accept the Terms and Privacy Policy to continue.' and stays. The Terms and Privacy links go to https://example.com/terms and https://example.com/privacy; tapping one leaves for another app, and coming back finds onboarding with the box still ticked. 'Continue' then opens car setup at 'Step 1 of 5: Connect'.",
   startsAt: "onboarding",
   firstRun: "shown",
   steps: [
     {
-      name: "Onboarding shows the welcome, the consent card and the links",
+      name: "Onboarding shows the welcome and the consent card",
       run: async (app) => {
         await app.expectText("onboarding-title", "Welcome to Wayborne");
         await app.expectText(
@@ -36,8 +28,6 @@ export default {
           "onboarding-consent-background-monitoring",
           "Background monitoring: may continue trip logging when enabled, even after the app is not open.",
         );
-        await app.expectText("onboarding-terms", "Terms of Service");
-        await app.expectText("onboarding-privacy", "Privacy Policy");
         await app.expectText("onboarding-continue", "Continue");
       },
     },
@@ -54,30 +44,40 @@ export default {
       },
     },
     {
-      name: "Terms of Service opens example.com/terms and back returns",
+      name: "The links go to the placeholder Terms and Privacy pages",
       run: async (app) => {
-        await app.press("onboarding-terms");
-        await passChromeWelcome(app);
-        await app.waitForLabel("example.com/terms", 20_000);
-        await app.back();
-        await app.waitFor("onboarding-accept");
+        await app.expectText("onboarding-terms", "Terms of Service");
+        if (
+          (await app.attribute("onboarding-terms", "contentDescription")) !==
+          "https://example.com/terms"
+        )
+          throw new Error("The Terms of Service link should go to https://example.com/terms.");
+        await app.expectText("onboarding-privacy", "Privacy Policy");
+        if (
+          (await app.attribute("onboarding-privacy", "contentDescription")) !==
+          "https://example.com/privacy"
+        )
+          throw new Error("The Privacy Policy link should go to https://example.com/privacy.");
       },
     },
     {
-      name: "Privacy Policy opens example.com/privacy and back returns",
-      run: async (app) => {
-        await app.press("onboarding-privacy");
-        await passChromeWelcome(app);
-        await app.waitForLabel("example.com/privacy", 20_000);
-        await app.back();
-        await app.waitFor("onboarding-accept");
-      },
-    },
-    {
-      name: "Accepting and continuing opens car setup",
+      name: "Tapping Terms leaves the app and coming back keeps the box ticked",
       run: async (app) => {
         await app.press("onboarding-accept");
         await app.expectAbsent("onboarding-hint");
+        if ((await app.attribute("onboarding-accept", "checked")) !== true)
+          throw new Error("The box should be ticked before the link is tapped.");
+        await app.press("onboarding-terms");
+        await app.waitForOtherApp();
+        await app.returnToApp();
+        await app.waitFor("onboarding-accept");
+        if ((await app.attribute("onboarding-accept", "checked")) !== true)
+          throw new Error("The box should still be ticked after coming back.");
+      },
+    },
+    {
+      name: "Continue opens car setup",
+      run: async (app) => {
         await app.press("onboarding-continue");
         await app.waitForText("car-setup-progress", "Step 1 of 5: Connect");
         await app.expectText("car-setup-title", "Plug in your WayCAN");
