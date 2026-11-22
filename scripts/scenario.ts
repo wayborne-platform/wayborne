@@ -11,9 +11,11 @@
  * done once for all of them. Each scenario writes artifacts/scenarios/<runId>/ (index.html,
  * report.json, metro.log, install.log, video, screenshots) and prints one JSON line on stdout.
  * A scenario that could not run is run once more, and its line and page give the first attempt's
- * reason; one that failed is never run again. When a step finds a known system dialog over the
+ * reason; one that failed is never run again. A screen recording agent-device can no longer
+ * reattach stops the whole run at once, without the retry, and the scenarios after it are listed
+ * as not run. When a step finds a known system dialog over the
  * app (only those in `knownDialogs`), the driver accepts it, retries once, and the page and the
- * JSON line say so. Exits with the worst final outcome: 0 all passed,
+ * JSON line say so, unless the scenario sets `knownDialogs: "leave"`. Exits with the worst final outcome: 0 all passed,
  * 1 one failed, 2 one could not run. Progress goes to stderr.
  */
 import { type ChildProcess, spawn } from "node:child_process";
@@ -163,6 +165,17 @@ export type Driver = {
    * picks it. The tap is held 80 ms: the picker ignores agent-device's plain tap on a file.
    */
   pickFile(name: string, timeoutMs?: number): Promise<void>;
+  /**
+   * Turns Google's "Location Accuracy" on or off on its page in system Settings, then sends the
+   * device home. Off, starting location makes Google Play services ask for it. A run that calls it
+   * leaves it on when it ends.
+   */
+  setLocationAccuracy(on: boolean): Promise<void>;
+  /**
+   * For `ms`, answers each Google Play services Location Accuracy prompt that shows with `button`,
+   * and resolves how many showed. For a scenario with `knownDialogs: "leave"`.
+   */
+  answerLocationAccuracyPrompts(button: "No thanks" | "Turn on", ms: number): Promise<number>;
 };
 
 /** The system appearances a scenario can put the device in. */
@@ -183,6 +196,12 @@ export type Scenario = {
    * onboarding up, for scenarios of first run itself.
    */
   firstRun?: FirstRun;
+  /**
+   * What the driver does when a known system dialog (`knownDialogs`) covers a step: `accept` (the
+   * default) answers it as the emulator's usual setup would; `leave` never answers it, for a
+   * scenario that answers it itself, such as declining the Location Accuracy prompt.
+   */
+  knownDialogs?: "accept" | "leave";
   steps: readonly { name: string; run: (app: Driver) => Promise<void> }[];
 };
 
@@ -203,7 +222,14 @@ export type StoppedStep = {
 type Outcome =
   | { outcome: "passed" }
   | { outcome: "failed"; failure: StoppedStep; skipped: string[] }
-  | { outcome: "could-not-run"; reason: string; failure: StoppedStep | null; skipped: string[] };
+  | {
+      outcome: "could-not-run";
+      reason: string;
+      failure: StoppedStep | null;
+      skipped: string[];
+      /** Set when no retry and no later scenario can run either, so the run stops here. */
+      stopsRun: boolean;
+    };
 /** The attempt that could not run, which a second attempt repeats: its reason and its run folder. */
 type FirstAttempt = { reason: string; runId: string };
 /** What the runner learns about the run as it goes. Paths are relative to the run folder. */
@@ -237,6 +263,18 @@ const exitCodes = {
 
 /** A fault outside the app's behaviour: the environment, the device, or the tools. The run says nothing about the app. */
 class CouldNotRun extends Error {}
+
+/**
+ * A fault no retry and no later scenario gets past, such as a screen recording agent-device can no
+ * longer reattach. The run stops at it.
+ */
+class StopsRun extends CouldNotRun {}
+
+/**
+ * agent-device's answer to `record start` or `record stop` when its session state holds a
+ * recording an emulator that died left behind. Every later recording fails the same way.
+ */
+const recordingStuck = "Screen recording cannot be reattached";
 
 /** agent-device failure reasons that mean the app did not show what the step expected. */
 const expectationReasons = new Set([
@@ -338,6 +376,14 @@ function agentDevice(command: string) {
     const reply = parseReply(result.stdout);
     if (reply?.ok) return reply.data;
     const what = `agent-device ${args[0]}`;
+    if (
+      `${reply?.ok === false ? reply.message : ""} ${result.stderr} ${result.stdout}`.includes(
+        recordingStuck,
+      )
+    )
+      throw new StopsRun(
+        `${what} answered "${recordingStuck}": agent-device's session state still holds a recording from an emulator that died, so no scenario can record and no retry helps. It lives outside this repo, in screen-recording.resource.json in the agent-device session folder (for T3 Code, ~/.t3/userdata/device/agent-device/sessions/<session>/). Clear it there, or open a fresh device session, then rerun.`,
+      );
     if (reply === null) {
       const output = (result.stderr || result.stdout).trim().slice(-800) || "no output";
       throw new CouldNotRun(
@@ -396,7 +442,9 @@ function makeDriver(
   app: { appId: string; launchUrl: string },
   adb: { path: string; serial: string; runDir: string },
   firstRun: FirstRun,
+  answersKnownDialogs: boolean,
   onAppearance: () => void,
+  onLocationAccuracy: () => void,
   onDialogAccepted: (dialog: string, button: string) => void,
 ): Driver {
   /** Runs adb against the bound device and resolves its stdout. Anything but exit 0 could not run. */
@@ -419,11 +467,8 @@ function makeDriver(
       return null;
     }
   };
-  /**
-   * Answers a known system dialog (`knownDialogs`) when one is in front, matched by its package's
-   * panel, its text and its button, and resolves whether it did. Anything else is left alone.
-   */
-  const answerKnownDialog = async () => {
+  /** The known system dialog (`knownDialogs`) in front now, matched by its package's panel, its text and its button, or undefined. */
+  const shownKnownDialog = async () => {
     const nodes = at(await device(["snapshot", "--force-full"]), "nodes");
     const shown = Array.isArray(nodes) ? nodes : [];
     const has = (key: string, value: string) =>
@@ -431,18 +476,17 @@ function makeDriver(
         const field = at(node, key);
         return typeof field === "string" && field.includes(value);
       });
-    const dialog = knownDialogs.find(
+    return knownDialogs.find(
       ({ panel, text, button }) =>
         has("identifier", panel) && has("label", text) && has("label", button),
     );
-    if (!dialog) return false;
-    await device(["press", `label=${JSON.stringify(dialog.button)}`]);
-    progress(`accepted ${dialog.name} with "${dialog.button}"`);
-    onDialogAccepted(dialog.name, dialog.button);
-    // A tap while the dialog is still closing goes nowhere, so the retry waits for it to go.
+  };
+  /** Taps `button` on a dialog in front with this panel, then waits for the dialog to go, since a tap while it closes goes nowhere. */
+  const pressAndAwaitGone = async (panel: string, button: string) => {
+    await device(["press", `label=${JSON.stringify(button)}`]);
     const deadline = Date.now() + 10_000;
     while (Date.now() < deadline) {
-      const gone = await device(["is", "absent", selector(dialog.panel)]).then(
+      const gone = await device(["is", "absent", selector(panel)]).then(
         () => true,
         (error: unknown) => {
           if (error instanceof CouldNotRun) throw error;
@@ -453,6 +497,18 @@ function makeDriver(
       await sleep(250);
     }
     await sleep(500);
+  };
+  /**
+   * Answers a known system dialog when one is in front and the scenario lets the driver, and
+   * resolves whether it did. Anything else is left alone.
+   */
+  const answerKnownDialog = async () => {
+    if (!answersKnownDialogs) return false;
+    const dialog = await shownKnownDialog();
+    if (!dialog) return false;
+    await pressAndAwaitGone(dialog.panel, dialog.button);
+    progress(`accepted ${dialog.name} with "${dialog.button}"`);
+    onDialogAccepted(dialog.name, dialog.button);
     return true;
   };
   /**
@@ -766,7 +822,50 @@ function makeDriver(
         "80",
       ]);
     },
+    async setLocationAccuracy(on) {
+      onLocationAccuracy();
+      await setLocationAccuracy(device, on);
+    },
+    async answerLocationAccuracyPrompts(button, ms) {
+      const [prompt] = knownDialogs;
+      const deadline = Date.now() + ms;
+      let shown = 0;
+      while (Date.now() < deadline) {
+        if ((await shownKnownDialog()) === prompt) {
+          shown += 1;
+          progress(`answered the Location Accuracy prompt with "${button}" (${shown})`);
+          await pressAndAwaitGone(prompt.panel, button);
+        } else await sleep(300);
+      }
+      return shown;
+    },
   };
+}
+
+/** Google's Location Accuracy page in system Settings, and its switch. */
+const locationAccuracyPage = {
+  app: "com.google.android.gms",
+  activity: "com.google.android.gms/.location.settings.LocationAccuracyNonwearableActivity",
+  toggle: 'id="android:id/switch_widget"',
+};
+
+/**
+ * Turns Location Accuracy on or off on its page and checks the switch shows it, then sends the
+ * device home. Measured on the emulator: off, Android's network location provider is disabled.
+ */
+async function setLocationAccuracy(device: AgentDevice, on: boolean) {
+  const { app, activity, toggle } = locationAccuracyPage;
+  await device(["open", app, "--activity", activity]);
+  await device(["wait", toggle, "10000"], 40_000);
+  const checked = async () =>
+    at(await device(["get", "attrs", toggle]), "node", "checked") === true;
+  if ((await checked()) !== on) {
+    await device(["press", toggle]);
+    await sleep(1_000);
+  }
+  if ((await checked()) !== on)
+    throw new CouldNotRun(`Location Accuracy did not turn ${on ? "on" : "off"} on its page.`);
+  await device(["home"]);
 }
 
 const scenarioFolder = path.join(repo, "scenarios");
@@ -798,10 +897,12 @@ async function loadScenario(name: string): Promise<Scenario> {
 function isScenario(value: unknown): value is Scenario {
   const steps = at(value, "steps");
   const firstRun = at(value, "firstRun");
+  const answers = at(value, "knownDialogs");
   return (
     typeof at(value, "description") === "string" &&
     typeof at(value, "startsAt") === "string" &&
     (firstRun === undefined || firstRun === "done" || firstRun === "shown") &&
+    (answers === undefined || answers === "accept" || answers === "leave") &&
     Array.isArray(steps) &&
     steps.every(
       (step) => typeof at(step, "name") === "string" && typeof at(step, "run") === "function",
@@ -1152,6 +1253,7 @@ async function runScenario(
   };
   let recording = false;
   let appearanceChanged = false;
+  let locationAccuracyChanged = false;
   /** The step running now, which a known dialog the driver answers is recorded against. */
   let currentStep = "";
   let outcome: Outcome;
@@ -1166,8 +1268,12 @@ async function runScenario(
       app,
       { path: shared.adb, serial: shared.serial, runDir },
       firstRun,
+      scenario.knownDialogs !== "leave",
       () => {
         appearanceChanged = true;
+      },
+      () => {
+        locationAccuracyChanged = true;
       },
       (dialog, button) => facts.acceptedDialogs.push({ dialog, button, step: currentStep }),
     );
@@ -1216,14 +1322,26 @@ async function runScenario(
         const skipped = steps.slice(index + 1).map((later) => later.name);
         outcome =
           error instanceof CouldNotRun
-            ? { outcome: "could-not-run", reason: failure.error, failure, skipped }
+            ? {
+                outcome: "could-not-run",
+                reason: failure.error,
+                failure,
+                skipped,
+                stopsRun: error instanceof StopsRun,
+              }
             : { outcome: "failed", failure, skipped };
         break;
       }
     }
   } catch (error) {
     // Anything that stops the run before or between steps is not the app's behaviour.
-    outcome = { outcome: "could-not-run", reason: messageOf(error), failure: null, skipped: [] };
+    outcome = {
+      outcome: "could-not-run",
+      reason: messageOf(error),
+      failure: null,
+      skipped: [],
+      stopsRun: error instanceof StopsRun,
+    };
   } finally {
     if (!("failed" in shared)) {
       const { device } = shared;
@@ -1243,6 +1361,12 @@ async function runScenario(
       if (appearanceChanged) {
         progress(`setting the device back to ${defaultAppearance} appearance`);
         await device(["settings", "appearance", defaultAppearance]).catch(() => null);
+      }
+      if (locationAccuracyChanged) {
+        progress("turning Location Accuracy back on");
+        await setLocationAccuracy(device, true).catch((error: unknown) =>
+          progress(`could not turn Location Accuracy back on: ${messageOf(error)}`),
+        );
       }
       // Each run folder holds the setup logs as they stood when it ended.
       for (const [log, file] of [
@@ -1270,11 +1394,11 @@ async function runScenario(
 
 /**
  * Runs a scenario, and once more when it could not run, as a tool or device hiccup may stop one
- * run. Returns the report of the last attempt.
+ * run, unless the reason stops the whole run. Returns the report of the last attempt.
  */
 async function runWithRetry(name: string, shared: Shared | { failed: string }) {
   const first = await runScenario(name, shared, null);
-  if (first.outcome !== "could-not-run") return first;
+  if (first.outcome !== "could-not-run" || first.stopsRun) return first;
   progress(`${name} could not run (${first.reason}); running it once more`);
   return runScenario(name, shared, { reason: first.reason, runId: first.runId });
 }
@@ -1350,7 +1474,8 @@ async function main() {
 
   let exitCode: number = exitCodes.passed;
   try {
-    for (const name of names.length > 0 ? names : [""]) {
+    const queue = names.length > 0 ? names : [""];
+    for (const [index, name] of queue.entries()) {
       const report = await runWithRetry(name, shared);
       exitCode = Math.max(exitCode, exitCodes[report.outcome]);
       console.log(
@@ -1372,6 +1497,18 @@ async function main() {
           durationMs: report.durationMs,
         }),
       );
+      if (report.outcome === "could-not-run" && report.stopsRun) {
+        for (const later of queue.slice(index + 1))
+          console.log(
+            JSON.stringify({
+              outcome: "could-not-run",
+              scenario: later,
+              reason: `Not run: ${report.scenario} stopped the run. ${report.reason}`,
+              attempts: 0,
+            }),
+          );
+        break;
+      }
     }
   } finally {
     if (metro) {
