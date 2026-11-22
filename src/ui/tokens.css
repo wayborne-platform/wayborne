@@ -114,6 +114,19 @@
   --color-endpoint-end: #ffffff;
   --color-endpoint-end-ink: #1f2937;
   --color-callout-rule: rgba(128, 128, 128, 0.2);
+  /*
+   * The iOS Live Activity (design A on the Live Activity board). It draws on the Lock Screen,
+   * whose light or dark look follows the wallpaper and not the app, so each themed colour has a
+   * fixed light and dark value; the Dynamic Island is always dark. The held ring and pause glyph,
+   * the held title and countdown, and the neutral event count badge behind its number.
+   */
+  --color-activity-held: #f5a623;
+  --color-activity-held-text-light: #935f07;
+  --color-activity-held-text-dark: #fbbf24;
+  --color-activity-badge-light: #dfe3ea;
+  --color-activity-badge-dark: #3a3d44;
+  --color-activity-badge-text-light: #141a26;
+  --color-activity-badge-text-dark: #eeeff2;
 
   --shadow-*: initial;
   --inset-shadow-*: initial;

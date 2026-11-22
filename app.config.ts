@@ -1,5 +1,9 @@
+// oxlint's type-aware pass and tsc ignore tsconfig `types` here, so Node's types are referenced.
+/// <reference types="node" />
+import fs from "node:fs";
+import path from "node:path";
 import type { ExpoConfig } from "expo/config";
-import { withInfoPlist } from "expo/config-plugins";
+import { withDangerousMod, withInfoPlist, withXcodeProject } from "expo/config-plugins";
 
 // Every ID differs from the legacy app (com.wayborne.mobile, scheme wayborne) so both install side by side.
 const variants = {
@@ -52,6 +56,71 @@ function withoutBackgroundFetch<Config extends ExpoConfig>(config: Config): Conf
       if (Array.isArray(modes))
         plist.modResults.UIBackgroundModes = modes.filter((mode) => mode !== "fetch");
       return plist;
+    }),
+  };
+}
+
+/** The widget extension target expo-widgets adds for the Live Activity. */
+const widgetTarget = "ExpoWidgetsTarget";
+/** The logo's sizes in the Live Activity, in points: Lock Screen, expanded, minimal, compact. */
+const widgetLogoSizes = [56, 48, 26, 24] as const;
+
+/**
+ * Gives the widget extension the Wayborne logo as asset catalog images `WayborneLogo<points>`, one
+ * per size the Live Activity draws it at, each at 2x and 3x from assets/live-activity/: Apple warns
+ * that an image larger than its presentation can stop an activity from starting. expo-widgets'
+ * target compiles no Resources phase, so a script phase compiles the catalog with actool (as the
+ * t3code app does). Applied before the plugins list, so its mods run after expo-widgets' mods,
+ * which create the target and wipe its folder.
+ */
+function withWidgetLogo<Config extends ExpoConfig>(config: Config): Config {
+  const withFiles = withDangerousMod(config, [
+    "ios",
+    (dangerous) => {
+      const { projectRoot, platformProjectRoot } = dangerous.modRequest;
+      const catalog = path.join(platformProjectRoot, widgetTarget, "Assets.xcassets");
+      const info = { author: "expo", version: 1 };
+      fs.mkdirSync(catalog, { recursive: true });
+      fs.writeFileSync(path.join(catalog, "Contents.json"), JSON.stringify({ info }, null, 2));
+      for (const size of widgetLogoSizes) {
+        const set = path.join(catalog, `WayborneLogo${size}.imageset`);
+        fs.mkdirSync(set, { recursive: true });
+        const images = ([2, 3] as const).map((scale) => {
+          const filename = `logo-${size}@${scale}x.png`;
+          fs.copyFileSync(
+            path.join(projectRoot, "assets", "live-activity", filename),
+            path.join(set, filename),
+          );
+          return { idiom: "universal", filename, scale: `${scale}x` };
+        });
+        fs.writeFileSync(
+          path.join(set, "Contents.json"),
+          JSON.stringify({ images, info }, null, 2),
+        );
+      }
+      return dangerous;
+    },
+  ]);
+  return {
+    ...config,
+    ...withXcodeProject(withFiles, (project) => {
+      const phase = "Compile Widget Assets";
+      const targetUuid = project.modResults.findTargetKey(widgetTarget);
+      if (typeof targetUuid !== "string")
+        throw new Error(
+          `The ${widgetTarget} target is missing. Apply withWidgetLogo before expo-widgets.`,
+        );
+      project.modResults.addBuildPhase([], "PBXShellScriptBuildPhase", phase, targetUuid, {
+        shellPath: "/bin/sh",
+        shellScript: [
+          "set -e",
+          `CATALOG="\${SRCROOT}/${widgetTarget}/Assets.xcassets"`,
+          'DEST="${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}"',
+          'mkdir -p "$DEST"',
+          'xcrun actool "$CATALOG" --compile "$DEST" --platform "${PLATFORM_NAME}" --minimum-deployment-target "${IPHONEOS_DEPLOYMENT_TARGET:-16.4}" --output-format human-readable-text',
+        ].join("\n"),
+      });
+      return project;
     }),
   };
 }
@@ -134,6 +203,21 @@ const config = {
     // services location engine), which its plugin only changes when given options. Its iOS half
     // would add a Podfile hook that needs the MapLibre pod, which package.json keeps out of iOS.
     // iOS draws Apple Maps through react-native-maps, which needs no key and no plugin.
+    [
+      // The trip Live Activity (src/features/liveActivity). The widget extension and the app group
+      // follow the variant, so the three variants install side by side. No push: an activity
+      // starts only with the app on screen, and the app updates and ends it itself. Android stays
+      // off (enableAndroid defaults to false) and package.json keeps the native code out of it.
+      // A Live Activity takes no `widgets` entry.
+      "expo-widgets",
+      {
+        bundleIdentifier: `${variant.id}.widgets`,
+        groupIdentifier: `group.${variant.id}`,
+        enablePushNotifications: false,
+        frequentUpdates: false,
+        widgets: [],
+      },
+    ],
   ],
   experiments: {
     typedRoutes: true,
@@ -141,4 +225,4 @@ const config = {
   },
 } satisfies ExpoConfig;
 
-export default withoutBackgroundFetch(config);
+export default withWidgetLogo(withoutBackgroundFetch(config));

@@ -103,6 +103,32 @@ export function useTripList() {
   return useTripListStore((store) => store.list);
 }
 
+/**
+ * The trip state as the recorder last committed it, with the trip list read in the same commit and
+ * the clock its times are on. Null until the recorder has settled the trip storage left open.
+ */
+export type TripSnapshot = { state: TripState; list: TripList; clock: Clock };
+
+/** The committed trip state and its clock. Only the recorder writes it, at the end of each commit. */
+const useTripStateStore = create<{ committed: { state: TripState; clock: Clock } | null }>(() => ({
+  committed: null,
+}));
+
+/**
+ * Calls `onChange` with the trip state after every commit of the recorder (each reading, drop,
+ * resume, end, turn or phone event), and once at once when the recorder has already settled
+ * storage, until stopped. The list in the snapshot is the one that commit left, so a trip that
+ * just ended already carries its stored score. The Live Activity follows the trip through it.
+ */
+export function watchTripState(onChange: (snapshot: TripSnapshot) => void): Cancel {
+  const emit = () => {
+    const { committed } = useTripStateStore.getState();
+    if (committed) onChange({ ...committed, list: useTripListStore.getState().list });
+  };
+  emit();
+  return useTripStateStore.subscribe(emit);
+}
+
 /** Loads the list again, and when the database never opened, opens it again first. */
 export function retryTripList() {
   useTripListStore.getState().retry();
@@ -471,6 +497,7 @@ function run(restart: () => void, launchedInForeground: boolean): Cancel {
     if (wasOpen !== (state.status !== "idle")) followBackground("changed");
     if (listKey(state) !== shown) refresh();
     if (decision.writes.some(({ kind }) => kind === "end")) nameTrips();
+    useTripStateStore.setState({ committed: { state, clock } });
   }
 
   const unwatch = watchAdapter((adapter, adapterClock) => {
@@ -574,6 +601,7 @@ function run(restart: () => void, launchedInForeground: boolean): Cancel {
 
   return () => {
     stopped = true;
+    useTripStateStore.setState({ committed: null });
     unwatch();
     unwatchVisibility();
     unwatchSetting();
@@ -598,7 +626,8 @@ function run(restart: () => void, launchedInForeground: boolean): Cancel {
  * motion reading's turning force; motion readings raise unsafe-turning records and lifecycle
  * transitions raise phone-handling events by the legacy rules, as does a cold launch into the
  * foreground while a trip is open. After a trip ends, and at start, it names the start and end
- * places of ended trips in the background. Call it once at app start; nothing happens on import.
+ * places of ended trips in the background. After each commit it publishes the trip state for
+ * `watchTripState`. Call it once at app start; nothing happens on import.
  */
 export function startTripRecorder(): Cancel {
   let stop: Cancel = () => {};

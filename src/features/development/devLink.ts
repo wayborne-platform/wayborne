@@ -5,6 +5,7 @@ import {
   type SensorScan,
   scanSensorSupport,
 } from "@/features/adapter";
+import { replaceActivityHost } from "@/features/liveActivity";
 import { deviceLocation, replaceLocationProvider, unknownLimit } from "@/features/location";
 import { osrmRouteSnapper, replaceRouteSnapper } from "@/features/map";
 import {
@@ -25,6 +26,7 @@ import {
 } from "./replayLocation";
 import { createReplayLifecycle, createReplayMotion, noMotion } from "./replayPhone";
 import { type CarCodesName, carCodes } from "./replayTransport";
+import { type StandInStarts, standInActivityHost } from "./standInActivity";
 import { createStandInCentral, type StandInBehaviour, standInAdapter } from "./standInCentral";
 import { generateArchiveFromLink, replaceExchangeFromLink } from "./tripFiles";
 
@@ -45,6 +47,7 @@ type Replay = {
   phone: { kind: "script"; name: string | null } | { kind: "device" };
   central: StandInBehaviour;
   pick: boolean;
+  activity: StandInStarts;
 };
 
 const behaviours = ["adapter", "nothing", "bluetooth-off", "permission-refused"] as const;
@@ -113,6 +116,8 @@ function localTimeParam(query: URLSearchParams) {
  * adapter reconnects by itself.
  * `codes=<none|one|several|unlisted|silent>` (default none) is what the car's computer holds for
  * the check-engine reads; see `carCodes` in replayTransport.ts.
+ * `activity=<allowed|refused>` (default allowed) is how the stand-in Live Activity host answers a
+ * start: refused answers as iOS does with Live Activities turned off (see standInActivity.ts).
  * `motion=<none|drive|device>` (default none: the sensor never reads, so no sample carries motion)
  * is what the phone's motion sensor reads: the drive's motion timeline, or the phone's own sensor.
  * `phone=<none|device|script name>` (default none: no lifecycle change) is this app's lifecycle:
@@ -197,6 +202,9 @@ function parseQuery(query: URLSearchParams): Parsed {
       ok: false,
       problem: `phone must be none, device or one of ${scripts.join(", ")}. Got "${phoneName}".`,
     };
+  const activityName = query.get("activity") ?? "allowed";
+  if (activityName !== "allowed" && activityName !== "refused")
+    return { ok: false, problem: `activity must be allowed or refused. Got "${activityName}".` };
   const clock = acceleratedClock(speed, clockFrom, reading);
   return {
     ok: true,
@@ -219,6 +227,7 @@ function parseQuery(query: URLSearchParams): Parsed {
           : { kind: "script", name: phoneName === "none" ? null : phoneName },
       central: centralName,
       pick: pickName === "adapter",
+      activity: activityName,
       location:
         locationName === "route"
           ? {
@@ -254,7 +263,8 @@ function describeScan(scan: SensorScan) {
  * `wayborne-redo-dev://dev/scenario?drive=synthetic-commute&speed=1&start=30&fault=connection-drops&faultAt=45`:
  * replaces the phone's location with the replay's (and the trip map's route snapping with the
  * drive's own route, unless `location=device`) and the Bluetooth central with a stand-in whose
- * adapter plays that drive, picks that adapter as a driver would (unless `pick=none`), and
+ * adapter plays that drive, and the Live Activity host with the stand-in that logs every call
+ * (standInActivity.ts), picks that adapter as a driver would (unless `pick=none`), and
  * returns "/live" to show it. Returns null for any other link. A malformed dev link starts
  * nothing and warns. The app must already be running: the adapter session starts with the root
  * layout, and a pick before then is dropped.
@@ -280,7 +290,8 @@ export function openDevLink(url: string) {
   if (!match) return null;
   const parsed = parseQuery(new URLSearchParams(match[1] ?? ""));
   if (parsed.ok) {
-    const { drive, playhead, away, codes, location, motion, phone, central, pick } = parsed.replay;
+    const { drive, playhead, away, codes, location, motion, phone, central, pick, activity } =
+      parsed.replay;
     replaceLocationProvider(
       location.kind === "device"
         ? location.limits === "none"
@@ -305,6 +316,7 @@ export function openDevLink(url: string) {
         : createReplayLifecycle(drive, playhead, phone.name),
     );
     replaceCentral(createStandInCentral({ drive, playhead, away, codes }, central));
+    replaceActivityHost(standInActivityHost(activity));
     if (pick) void connectAdapter(standInAdapter);
   } else console.warn(`Dev link ignored: ${parsed.problem}`);
   return "/live";
