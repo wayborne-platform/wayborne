@@ -73,20 +73,20 @@ export function backgroundStatus(service: BackgroundService): {
           return service.retried
             ? {
                 working: false,
-                badge: "Background logging failed: turn it off and on",
+                badge: "Background logging failed: turn off and on",
                 detail:
                   "Android would not start background logging while Wayborne was covered. Turn Background Monitoring off and on to try again.",
               }
             : {
                 working: false,
-                badge: "Background logging paused: reopen the app",
+                badge: "Background logging paused: reopen app",
                 detail:
                   "Android starts background logging only while Wayborne is on screen. It tries again when you reopen the app.",
               };
         case "refused":
           return {
             working: false,
-            badge: "Background logging failed: turn it off and on",
+            badge: "Background logging failed: turn off and on",
             detail:
               "Android would not start background logging. Turn Background Monitoring off and on to try again.",
           };
