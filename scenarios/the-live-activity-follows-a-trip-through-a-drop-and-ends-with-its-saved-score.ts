@@ -111,7 +111,6 @@ export default {
           "Expected one activity id throughout.",
           calls,
         );
-        const startedAt = first?.props?.startedAt;
         expect(
           first?.staleDate !== undefined &&
             first.staleDate !== null &&
@@ -132,9 +131,22 @@ export default {
         const resumed = calls.find(
           (c, index) => c.props?.phase === "recording" && calls[index - 1]?.props?.phase === "held",
         );
+        // A sped-up replay clock moves against the wall clock, so the trip start converts to a
+        // different wall time on each call (earlier as the replay runs ahead); only the system clock
+        // keeps it exact, so only its order is checked here.
         expect(
-          resumed?.props?.startedAt === startedAt,
-          "Expected the same trip start after the drop.",
+          resumed !== undefined &&
+            calls
+              .filter((c) => c.props?.phase === "recording")
+              .every((c) => c.props?.startedAt !== undefined && c.props.startedAt <= c.at),
+          "Expected every recording call to count from a trip start before it.",
+          calls,
+        );
+        expect(
+          calls.filter(
+            (c, index) => c.props?.phase === "held" && calls[index - 1]?.props?.phase === "held",
+          ).length === 0,
+          "Expected no held update that changes nothing.",
           calls,
         );
 

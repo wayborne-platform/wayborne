@@ -13,7 +13,7 @@ import { type ClockTime, isClockTime } from "@/lib/clock";
 
 /** Content changes other than the phase wait this long after the last update. */
 const minUpdateGapMs = 30_000;
-/** Unchanged content is sent again this long after the last update, only to renew the stale date. */
+/** Unchanged recording content is sent again this long after the last update, only to renew the stale date. */
 const renewAfterMs = 60_000;
 /** iOS shows the activity as out of date this long after the last update it was promised one by. */
 const staleAfterMs = 90_000;
@@ -159,8 +159,8 @@ function sameContent(a: ActivityContent, b: ActivityContent) {
  * minute dismissal. With a trip open and no activity, one starts, but only while the app is on
  * screen, since iOS refuses a start from the background. The open trip's activity follows its
  * state at once when the phase changes (recording, held); otherwise it is sent again at most every
- * 30 s, when its distance or events changed or when the last update is 60 s old and its stale date
- * needs renewing. Nothing is ever sent for a clock tick: iOS draws the timer and countdown.
+ * 30 s, when its distance or events changed, or while recording when the last update is 60 s old
+ * and its stale date needs renewing (a held trip's stale date is fixed past its grace). Nothing is ever sent for a clock tick: iOS draws the timer and countdown.
  * `minutesOf` is how the list words a trip's length.
  */
 export function decideActivity(
@@ -189,7 +189,8 @@ export function decideActivity(
   const due =
     shown === null ||
     shown.phase !== content.phase ||
-    (since >= minUpdateGapMs && (!sameContent(shown, content) || since >= renewAfterMs));
+    (since >= minUpdateGapMs &&
+      (!sameContent(shown, content) || (content.phase === "recording" && since >= renewAfterMs)));
   if (due) steps.push({ kind: "update", content, staleAt: staleAt(content, now) });
   return steps;
 }
