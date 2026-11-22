@@ -57,7 +57,7 @@ export default {
         await app.answerDialog("Allow");
         await app.expectDialog("Background Monitoring Enabled");
         await app.expectDialog(
-          "Wayborne will collect BLE vehicle data when available and use GPS when the adapter cannot respond.",
+          "Wayborne will collect BLE vehicle data when available and log nothing when the WayCAN cannot respond.",
         );
         await app.answerDialog("OK");
         await app.waitForText("live-background-badge", "Background logging on");
@@ -73,7 +73,7 @@ export default {
         await app.scrollTo("settings-background-warning");
         await app.expectText(
           "settings-background-description",
-          "Background tasks are enabled. Keep the paired WayCAN nearby for vehicle data; GPS can continue trip logging when it is unavailable.",
+          "Background tasks are enabled. Keep the paired WayCAN nearby for vehicle data; without it, nothing is logged.",
         );
         await app.expectText("settings-background-last-update", "Last Update: Never");
         await app.expectText(

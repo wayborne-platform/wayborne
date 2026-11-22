@@ -18,9 +18,9 @@ const route: readonly { latitude: number; longitude: number }[] = JSON.parse(
  * Starts the commute at real speed on the stand-in adapter with the phone's own location and no
  * posted limits, and moves the emulator's GPS fix along the route once a second from then on, as
  * the drive's playhead moves, until the drive's last second or the returned function is called. Resolves once Live shows
- * the car connected, with the host time the drive started at.
+ * the car connected, or at once with `connected: false`, with the host time the drive started at.
  */
-export async function startRouteDrive(app: Driver) {
+export async function startRouteDrive(app: Driver, { connected = true } = {}) {
   const first = route[0];
   if (first) await app.setLocation(first.latitude, first.longitude);
   const from = Date.now();
@@ -42,7 +42,7 @@ export async function startRouteDrive(app: Driver) {
   await app.openLink(
     "wayborne-redo-dev://dev/scenario?drive=synthetic-commute&location=device&limits=none",
   );
-  await app.waitForText("live-connection", /^Connected\./, 15_000);
+  if (connected) await app.waitForText("live-connection", /^Connected\./, 15_000);
   return {
     from,
     stop: async () => {

@@ -82,7 +82,7 @@ export default {
         await app.scrollTo("settings-background-warning");
         await app.expectText(
           "settings-background-description",
-          "Background tasks are enabled. Keep the paired WayCAN nearby for vehicle data; GPS can continue trip logging when it is unavailable.",
+          "Background tasks are enabled. Keep the paired WayCAN nearby for vehicle data; without it, nothing is logged.",
         );
       },
     },

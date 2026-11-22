@@ -12,7 +12,11 @@ import {
 import { CheckEngineCard } from "@/features/diagnostics";
 import { useBackgroundRecording } from "@/features/drive";
 import { type PostedLimit, useSpeedLimit } from "@/features/location";
-import { turnOffBackgroundRecording, turnOnBackgroundRecording } from "@/features/settings";
+import {
+  backgroundStatus,
+  turnOffBackgroundRecording,
+  turnOnBackgroundRecording,
+} from "@/features/settings";
 import { HeaderIconButton } from "@/ui/HeaderIconButton";
 import { Icon } from "@/ui/Icon";
 import { PillButton } from "@/ui/PillButton";
@@ -48,8 +52,9 @@ function speedVersusLimit(speedMph: number, limit: PostedLimit) {
  * engine alert while the last check found the lamp on, the connection panel in every state with "Retry now" and "Connect adapter" (or "Adapter setup")
  * while no data flows, the setup steps while nothing is connected, the pairing sheet, and the
  * readouts and speed chart, against the limit while one is known, while readings arrive. The
- * header has the background logging button, and the "Background logging on" badge under the
- * title while background recording is on. Rendered by the `app/live.tsx` route.
+ * header has the background logging button, and under the title while background recording is on
+ * a badge with what the location service is doing (see `backgroundStatus`). Rendered by the
+ * `app/live.tsx` route.
  */
 export function LiveScreen() {
   const state = useAdapter((adapter) => adapter.state);
@@ -134,7 +139,7 @@ function confirmBackgroundOn() {
             result.ok
               ? Alert.alert(
                   "Background Monitoring Enabled",
-                  "Wayborne will collect BLE vehicle data when available and use GPS when the adapter cannot respond.",
+                  "Wayborne will collect BLE vehicle data when available and log nothing when the WayCAN cannot respond.",
                 )
               : Alert.alert("Background Monitoring Failed", result.message),
           ),
@@ -157,10 +162,12 @@ function turnBackgroundOff() {
 /**
  * Live's title with the legacy badge under it while background recording is on, and the
  * background logging button: `cloud-check` in success colour to turn it off, `cloud-off-outline`
- * in secondary text to turn it on.
+ * in secondary text to turn it on. The badge keeps the legacy look while the location service
+ * works, and says it is not logging, in warning text, when it could not start.
  */
 function LiveHeader() {
   const background = useBackgroundRecording((recording) => recording.enabled);
+  const status = backgroundStatus(useBackgroundRecording((recording) => recording.service));
   return (
     <View className="-mr-0.75 mb-4 flex-row items-start justify-between gap-2 pt-2">
       <View className="min-w-0 flex-1">
@@ -169,12 +176,17 @@ function LiveHeader() {
           <View
             testID="live-background-badge"
             accessible
-            accessibilityLabel="Background logging on"
+            accessibilityLabel={status.badge}
             className="mt-0.5 flex-row items-center gap-1"
           >
-            <Icon name="cloud-check" className="text-icon-3xs text-success-text" />
-            <Text className="text-caption font-semibold text-success-text">
-              Background logging on
+            <Icon
+              name={status.working ? "cloud-check" : "cloud-alert"}
+              className={`text-icon-3xs ${status.working ? "text-success-text" : "text-warning-text"}`}
+            />
+            <Text
+              className={`flex-shrink text-caption font-semibold ${status.working ? "text-success-text" : "text-warning-text"}`}
+            >
+              {status.badge}
             </Text>
           </View>
         ) : null}
