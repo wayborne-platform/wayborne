@@ -8,6 +8,7 @@ import {
   writeDeviceSetting,
 } from "@/features/drive";
 import { ConnectedBanner } from "@/features/live";
+import { startLiveActivity } from "@/features/liveActivity";
 import { watchLocationPermission } from "@/features/location";
 import { loadSettings } from "@/features/settings";
 import { loadFirstRun, useLaunchDestination } from "@/features/setup";
@@ -38,12 +39,13 @@ function startAdapterSession() {
  * The launch gate guards them in the legacy order: only onboarding until the terms are accepted,
  * then only car setup while the first-run setup is open, otherwise the tabs and everything over
  * them, car setup included as a rerun. A guarded route, a link's included, redirects to the open
- * one. It starts the trip recorder, the adapter session and its check engine reads, keeps the
- * location permission current for as long as the app runs, and shows the "Connected!" banner
- * over everything.
+ * one. It starts the trip recorder and the trip Live Activity that follows it, the adapter
+ * session and its check engine reads, keeps the location permission current for as long as the
+ * app runs, and shows the "Connected!" banner over everything.
  */
 export default function RootLayout() {
   useWhileMounted(startTripRecorder);
+  useWhileMounted(startLiveActivity);
   useWhileMounted(startAdapterSession);
   useWhileMounted(startCheckEngine);
   useWhileMounted(watchLocationPermission);

@@ -5,6 +5,7 @@ import {
   type SensorScan,
   scanSensorSupport,
 } from "@/features/adapter";
+import { replaceActivityHost } from "@/features/liveActivity";
 import { deviceLocation, replaceLocationProvider, unknownLimit } from "@/features/location";
 import { osrmRouteSnapper, replaceRouteSnapper } from "@/features/map";
 import {
@@ -25,6 +26,7 @@ import {
 } from "./replayLocation";
 import { createReplayLifecycle, createReplayMotion, noMotion } from "./replayPhone";
 import { type CarCodesName, carCodes } from "./replayTransport";
+import { standInActivityHost } from "./standInActivity";
 import { createStandInCentral, type StandInBehaviour, standInAdapter } from "./standInCentral";
 import { generateArchiveFromLink, replaceExchangeFromLink } from "./tripFiles";
 
@@ -254,7 +256,8 @@ function describeScan(scan: SensorScan) {
  * `wayborne-redo-dev://dev/scenario?drive=synthetic-commute&speed=1&start=30&fault=connection-drops&faultAt=45`:
  * replaces the phone's location with the replay's (and the trip map's route snapping with the
  * drive's own route, unless `location=device`) and the Bluetooth central with a stand-in whose
- * adapter plays that drive, picks that adapter as a driver would (unless `pick=none`), and
+ * adapter plays that drive, and the Live Activity host with the stand-in that logs every call
+ * (standInActivity.ts), picks that adapter as a driver would (unless `pick=none`), and
  * returns "/live" to show it. Returns null for any other link. A malformed dev link starts
  * nothing and warns. The app must already be running: the adapter session starts with the root
  * layout, and a pick before then is dropped.
@@ -305,6 +308,7 @@ export function openDevLink(url: string) {
         : createReplayLifecycle(drive, playhead, phone.name),
     );
     replaceCentral(createStandInCentral({ drive, playhead, away, codes }, central));
+    replaceActivityHost(standInActivityHost());
     if (pick) void connectAdapter(standInAdapter);
   } else console.warn(`Dev link ignored: ${parsed.problem}`);
   return "/live";

@@ -70,7 +70,9 @@
     "autolinking": {
       "android": {
         "exclude": [
-          "react-native-maps"
+          "react-native-maps",
+          "expo-widgets",
+          "@expo/ui"
         ]
       },
       "ios": {

@@ -13,12 +13,15 @@ export {
   scoringThreshold,
   writeDeviceSetting,
 } from "./deviceSettings";
+export { isTripId, nextCheckAt, type TripId, type TripState } from "./lifecycle";
 export {
   recentTripLimit,
   retryTripList,
   startTripRecorder,
+  type TripSnapshot,
   tripDurationMinutes,
   useTripList,
+  watchTripState,
 } from "./recorder";
 export type { ArchiveRefusal } from "./archive";
 export type { ArchiveScope, TripPlaces, TripSummary } from "./storage";
