@@ -4,6 +4,7 @@ import type { ActivityHost, TripActivityProps } from "@/features/liveActivity";
 /** One call the trip Live Activity owner made, as the stand-in logs it. `at` is wall-clock ms. */
 type ActivityCall =
   | { call: "start"; at: number; id: string; props: TripActivityProps; staleDate: number | null }
+  | { call: "refused"; at: number; props: TripActivityProps }
   | { call: "update"; at: number; id: string; props: TripActivityProps; staleDate: number | null }
   | {
       call: "end";
@@ -16,16 +17,24 @@ type ActivityCall =
 /** The file a scenario pulls: `files/live-activity.json`, a JSON array of every call in order. */
 const logName = "live-activity.json";
 
+/** What the stand-in does with a start: `allowed` starts an activity, `refused` refuses it as iOS can. */
+export type StandInStarts = "allowed" | "refused";
+
 /** The one stand-in of this process, so a second scenario link keeps the activities and the log. */
 let standIn: ActivityHost | null = null;
+/** How the stand-in answers starts, as the latest scenario link set it. */
+let starts: StandInStarts = "allowed";
 
 /**
  * A Live Activity host for development builds that runs on Android: it keeps the activities it
- * started as iOS would (an id each, gone once ended) and writes every start, update and end, with
- * the exact props the layout would get, to `logName` in the app's documents folder, which a
- * scenario reads with `pullAppFile`. Created once per process; the log starts empty then.
+ * started as iOS would (an id each, gone once ended) and writes every start, refused start, update
+ * and end, with the exact props the layout would get, to `logName` in the app's documents folder,
+ * which a scenario reads with `pullAppFile`. With `refused` it refuses every start, as iOS does
+ * when Live Activities are turned off. Created once per process, when the log starts empty; a
+ * later call only changes how it answers starts.
  */
-export function standInActivityHost(): ActivityHost {
+export function standInActivityHost(answer: StandInStarts): ActivityHost {
+  starts = answer;
   if (standIn) return standIn;
   const file = new File(Paths.document, logName);
   const calls: ActivityCall[] = [];
@@ -47,6 +56,10 @@ export function standInActivityHost(): ActivityHost {
   standIn = {
     instances: () => [...showing],
     start(props, staleDate) {
+      if (starts === "refused") {
+        log({ call: "refused", at: Date.now(), props });
+        return null;
+      }
       started += 1;
       const id = `stand-in-${started}`;
       showing.add(id);

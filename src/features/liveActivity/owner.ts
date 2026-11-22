@@ -1,6 +1,7 @@
 import { Uniwind } from "uniwind";
 import {
   isTripId,
+  type TripId,
   readDeviceSetting,
   removeDeviceSetting,
   type TripSnapshot,
@@ -126,13 +127,17 @@ function dateOf(clock: Clock, at: ClockTime | null) {
  * follows the recorder's trip state (`watchTripState`) and whether the app is on screen, asks
  * `decideActivity` what to do at each change, and carries the steps out through the current
  * platform host. Distance, events and the finished score come from the trip list the recorder
- * keeps; nothing is computed here. On the first trip state it settles the activities an earlier
+ * keeps; nothing is computed here. It remembers a trip whose start the platform refused and
+ * forgets it when the app comes back on screen, so a refusal is retried then, not on every
+ * commit. On the first trip state it settles the activities an earlier
  * run left (see `settleSurvivors`), using the record it keeps of the activity it started. Started
  * beside the recorder, once, at app start.
  */
 export function startLiveActivity(): Cancel {
   let latest: TripSnapshot | null = null;
   let current: CurrentActivity | null = null;
+  /** The trip whose start the host refused since the app last came on screen. */
+  let refused: TripId | null = null;
   let settled = false;
 
   const apply = (step: ActivityStep, clock: Clock, now: ClockTime) => {
@@ -140,7 +145,10 @@ export function startLiveActivity(): Cancel {
     switch (step.kind) {
       case "start": {
         const id = host.start(propsOf(step.content, clock), dateOf(clock, step.staleAt));
-        if (id === null) return;
+        if (id === null) {
+          refused = step.content.tripId;
+          return;
+        }
         current = { id, tripId: step.content.tripId, content: step.content, updatedAt: now };
         writeDeviceSetting(recordKey, `${id} ${step.content.tripId}`);
         return;
@@ -180,6 +188,7 @@ export function startLiveActivity(): Cancel {
         trips: list.status === "loaded" ? list.trips : null,
         visible: appVisible(),
         current,
+        refused,
         now,
       },
       tripDurationMinutes,
@@ -191,7 +200,11 @@ export function startLiveActivity(): Cancel {
     latest = snapshot;
     follow();
   });
-  const unwatchVisibility = watchAppVisibility(follow);
+  const unwatchVisibility = watchAppVisibility((visible) => {
+    // Back on screen, as after a visit to Settings, a refused start may now succeed.
+    if (visible) refused = null;
+    follow();
+  });
   return () => {
     unwatchTrip();
     unwatchVisibility();

@@ -50,7 +50,8 @@ export type TripActivityProps =
 /**
  * The platform's Live Activities of this app. `instances` lists the ids of the ones still showing,
  * including those an earlier run started. `start` returns the new activity's id, or null when the
- * platform refused (activities turned off, or the app not in front). `staleDate` is when the system
+ * platform refused (activities turned off, or the app not in front); the owner then does not ask
+ * again for that trip until the app comes back on screen (see `decideActivity`). `staleDate` is when the system
  * may mark the content out of date; `dismissAt` is when an ended activity leaves the Lock Screen,
  * null to remove it at once. Failures of `update` and `end` are logged, never thrown.
  */

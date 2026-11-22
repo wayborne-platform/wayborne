@@ -70,12 +70,16 @@ export type ActivityStep =
       dismissAt: ClockTime | null;
     };
 
-/** What a decision reads. `trips` is null while the list is loading or failed. */
+/**
+ * What a decision reads. `trips` is null while the list is loading or failed. `refused` is the
+ * trip whose start the platform refused since the app last came on screen, or null.
+ */
 export type ActivityInput = {
   state: TripState;
   trips: readonly TripSummary[] | null;
   visible: boolean;
   current: CurrentActivity | null;
+  refused: TripId | null;
   now: ClockTime;
 };
 
@@ -157,14 +161,18 @@ function sameContent(a: ActivityContent, b: ActivityContent) {
  * The steps for one moment, in order. An activity whose trip is no longer the open one ends with
  * that trip's finished content (from the list, which already holds its stored score) and a 15
  * minute dismissal. With a trip open and no activity, one starts, but only while the app is on
- * screen, since iOS refuses a start from the background. The open trip's activity follows its
- * state at once when the phase changes (recording, held); otherwise it is sent again at most every
- * 30 s, when its distance or events changed, or while recording when the last update is 60 s old
- * and its stale date needs renewing (a held trip's stale date is fixed past its grace). Nothing is ever sent for a clock tick: iOS draws the timer and countdown.
+ * screen, since iOS refuses a start from the background, and not for a trip whose start was
+ * refused since the app last came on screen (Live Activities turned off in Settings, or any other
+ * refusal): that trip is tried again only after the app leaves the screen and comes back, while a
+ * new trip gets one fresh attempt. The open trip's activity follows its state at once when the
+ * phase changes (recording, held); otherwise it is sent again at most every 30 s, when its
+ * distance or events changed, or while recording when the last update is 60 s old and its stale
+ * date needs renewing (a held trip's stale date is fixed past its grace). Nothing is ever sent for
+ * a clock tick: iOS draws the timer and countdown.
  * `minutesOf` is how the list words a trip's length.
  */
 export function decideActivity(
-  { state, trips, visible, current, now }: ActivityInput,
+  { state, trips, visible, current, refused, now }: ActivityInput,
   minutesOf: (trip: TripSummary) => number,
 ): readonly ActivityStep[] {
   const steps: ActivityStep[] = [];
@@ -181,7 +189,8 @@ export function decideActivity(
   if (state.status === "idle") return steps;
   const content = openContent(state, trips);
   if (!held) {
-    if (visible) steps.push({ kind: "start", content, staleAt: staleAt(content, now) });
+    if (visible && refused !== state.trip.id)
+      steps.push({ kind: "start", content, staleAt: staleAt(content, now) });
     return steps;
   }
   const shown = held.content;
