@@ -77,6 +77,13 @@ export type Discovery =
       failure: string | null;
     };
 
+/** The adapters a search heard so far, none before one ran or while Bluetooth refuses it. */
+export function foundAdapters(discovery: Discovery): readonly ListedAdapter[] {
+  return discovery.status === "scanning" || discovery.status === "stopped"
+    ? discovery.adapters
+    : [];
+}
+
 /** What a driver's connect or retry came to. */
 export type ConnectOutcome =
   /** Set up, with the protocol the car answered on. */

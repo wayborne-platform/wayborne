@@ -1,5 +1,7 @@
 import { Platform } from "react-native";
-import type { BluetoothProblem, CommandError, LostProblem } from "@/features/adapter";
+import type { CommandError } from "./elm327";
+import type { LostProblem } from "./elmSession";
+import type { BluetoothProblem } from "./session";
 
 /** The legacy app's wording for a failed command, shown after "Last error: " and in connect errors. */
 export function describeError(error: CommandError) {

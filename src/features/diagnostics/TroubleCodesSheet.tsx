@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import type { CheckEngineReport, FoundCode, TroubleCodeKind } from "@/features/adapter";
 import { Icon, type IconName } from "@/ui/Icon";
@@ -33,8 +33,18 @@ function codesSubtitle(report: Extract<CheckEngineReport, { status: "codes" }>) 
  * to its meaning and likely parts. The footer says when the
  * shown report was checked and has "Check again". Whoever opens it starts a check
  * (`checkTroubleCodes`), as the legacy sheet did on every open. Parts have testIDs under `codes`.
+ * With `onSetUpAdapter` (Home's sheet only, as in the legacy app) the not-connected state adds a
+ * "Set up adapter" link that calls it.
  */
-export function TroubleCodesSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
+export function TroubleCodesSheet({
+  visible,
+  onClose,
+  onSetUpAdapter = null,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  onSetUpAdapter?: (() => void) | null;
+}) {
   const state = useCheckEngine((checkEngine) => checkEngine);
   const report = lastReport(state);
   const reading = state.status === "reading";
@@ -55,7 +65,7 @@ export function TroubleCodesSheet({ visible, onClose }: { visible: boolean; onCl
       surface="page"
     >
       <ScrollView className="shrink grow-0" showsVerticalScrollIndicator={false}>
-        <Content state={state} />
+        <Content state={state} onSetUpAdapter={onSetUpAdapter} />
       </ScrollView>
       <View className="flex-row items-center justify-between gap-3 pt-3">
         <Text
@@ -90,7 +100,13 @@ export function TroubleCodesSheet({ visible, onClose }: { visible: boolean; onCl
 }
 
 /** The sheet's body for each state, from the first read that failed to the codes found. */
-function Content({ state }: { state: CheckEngine }) {
+function Content({
+  state,
+  onSetUpAdapter,
+}: {
+  state: CheckEngine;
+  onSetUpAdapter: (() => void) | null;
+}) {
   const report = lastReport(state);
   if (state.status === "failed" && report === null)
     return state.failure.reason === "not-connected" ? (
@@ -99,7 +115,18 @@ function Content({ state }: { state: CheckEngine }) {
         iconClassName="text-text-secondary"
         title="Connect your adapter"
         body="Plug in your WayCAN and turn the ignition on, then try again."
-      />
+      >
+        {onSetUpAdapter === null ? null : (
+          <Pressable
+            testID="codes-setup-adapter"
+            accessibilityRole="button"
+            onPress={onSetUpAdapter}
+            className="py-2 active:opacity-60"
+          >
+            <Text className="text-body font-semibold text-primary">Set up adapter</Text>
+          </Pressable>
+        )}
+      </StateMessage>
     ) : (
       <StateMessage
         icon="alert-circle-outline"
@@ -142,30 +169,35 @@ function Content({ state }: { state: CheckEngine }) {
 }
 
 /**
- * A centred state: a 36pt glyph, a title and a line under it. Screen readers hear the title and
- * the line as one element, testID `codes-state`.
+ * A centred state: a 36pt glyph, a title and a line under it, then `children`, such as a link.
+ * Screen readers hear the title and the line as one element, testID `codes-state`.
  */
 function StateMessage({
   icon,
   iconClassName,
   title,
   body,
+  children = null,
 }: {
   icon: IconName;
   iconClassName: string;
   title: string;
   body: string;
+  children?: ReactNode;
 }) {
   return (
-    <View
-      testID="codes-state"
-      accessible
-      accessibilityLabel={`${title}. ${body}`}
-      className="items-center gap-1.5 px-3 py-5"
-    >
-      <Icon name={icon} className={`text-icon-message ${iconClassName}`} />
-      <Text className="text-center text-headline font-semibold text-text">{title}</Text>
-      <Text className="text-center text-subtitle text-text-secondary">{body}</Text>
+    <View className="items-center px-3 py-5">
+      <View
+        testID="codes-state"
+        accessible
+        accessibilityLabel={`${title}. ${body}`}
+        className="items-center gap-1.5"
+      >
+        <Icon name={icon} className={`text-icon-message ${iconClassName}`} />
+        <Text className="text-center text-headline font-semibold text-text">{title}</Text>
+        <Text className="text-center text-subtitle text-text-secondary">{body}</Text>
+      </View>
+      {children}
     </View>
   );
 }

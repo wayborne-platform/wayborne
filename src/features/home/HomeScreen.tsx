@@ -1,12 +1,15 @@
 import { router } from "expo-router";
 import { Pressable, Text, View } from "react-native";
+import { useAdapter } from "@/features/adapter";
 import { CheckEngineButton } from "@/features/diagnostics";
 import { retryTripList, type TripSummary, useTripList } from "@/features/drive";
 import type { FactorKey, HabitTrend, RollingScore } from "@/features/score";
+import { openCarSetup } from "@/features/setup";
 import { formatWhen, tripTitle } from "@/features/trips";
 import { bandStyles } from "@/ui/band";
 import { HeaderIconButton } from "@/ui/HeaderIconButton";
 import { Icon } from "@/ui/Icon";
+import { PillButton } from "@/ui/PillButton";
 import { ScoreDial } from "@/ui/ScoreDial";
 import { Screen, ScreenTitle } from "@/ui/Screen";
 import { HabitsPanel } from "./HabitsPanel";
@@ -26,14 +29,18 @@ const emptyHabits: HabitTrend = { tripCount: 0, points: [], rows: [], trend: { k
 const recentTripCount = 2;
 
 /**
- * The Home tab: the title with the check engine and Settings buttons, the rolling safety score with its band, the summary and tip lines, the four group
- * tiles, the two newest trips, and the driving habits panel. It only reads what the recorder
- * keeps up to date, so a trip that ends shows here without a refresh. With no trip in the last
- * 30 days it is the first-run Home. Rendered by the `app/index.tsx` route.
+ * The Home tab: the title with the set up car, check engine and Settings buttons, the rolling
+ * safety score with its band, the summary and tip lines, the four group tiles, the two newest
+ * trips, and the driving habits panel. It only reads what the recorder keeps up to date, so a
+ * trip that ends shows here without a refresh. With no trip in the last 30 days it is the
+ * first-run Home, which offers "Set up your car" while no adapter is saved. The set up car
+ * button, "Set up your car" and the codes sheet's "Set up adapter" open car setup as a rerun.
+ * Rendered by the `app/index.tsx` route.
  */
 export function HomeScreen() {
   const list = useTripList();
   const rolling = list.status === "loaded" ? list.rolling : null;
+  const paired = useAdapter((adapter) => adapter.saved !== null);
   return (
     <Screen testID="home-screen">
       <View className="-mr-0.75 flex-row items-start justify-between gap-2 pt-2 pb-1">
@@ -41,7 +48,13 @@ export function HomeScreen() {
           <ScreenTitle testID="home-title">Home</ScreenTitle>
         </View>
         <View className="flex-row items-center pt-0.5">
-          <CheckEngineButton />
+          <HeaderIconButton
+            testID="home-setup-car"
+            icon="car-cog"
+            accessibilityLabel="Set up car"
+            onPress={openCarSetup}
+          />
+          <CheckEngineButton onSetUpAdapter={openCarSetup} />
           <HeaderIconButton
             testID="home-settings"
             icon="cog-outline"
@@ -83,6 +96,17 @@ export function HomeScreen() {
             }
             tip={null}
           />
+          {rolling !== null && !paired ? (
+            <View className="mt-5 min-w-55 flex-row">
+              <PillButton
+                testID="home-setup-your-car"
+                label="Set up your car"
+                icon="car-cog"
+                variant="accent"
+                onPress={openCarSetup}
+              />
+            </View>
+          ) : null}
         </View>
       ) : (
         <View testID="home-score" className="items-center pt-2">

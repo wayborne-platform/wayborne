@@ -4,13 +4,13 @@ import {
   type AdapterState,
   type CanProtocol,
   forgetAdapter,
+  problemMessage,
   retryAdapter,
   useAdapter,
 } from "@/features/adapter";
 import { Icon, type IconName } from "@/ui/Icon";
 import { PillButton } from "@/ui/PillButton";
 import { Sheet } from "@/ui/Sheet";
-import { problemMessage } from "./connectionCopy";
 
 /** Where one check stands, with the legacy icon, colour and the word screen readers hear. */
 const checkLooks = {

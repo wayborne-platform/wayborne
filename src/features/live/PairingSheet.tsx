@@ -3,8 +3,9 @@ import { Alert, Pressable, ScrollView, Text, View } from "react-native";
 import {
   type AdapterId,
   connectAdapter,
-  type Discovery,
+  foundAdapters,
   type ListedAdapter,
+  problemMessage,
   searchForAdapters,
   useAdapter,
 } from "@/features/adapter";
@@ -12,15 +13,7 @@ import { AdapterRow } from "@/ui/AdapterRow";
 import { Icon } from "@/ui/Icon";
 import { PillButton } from "@/ui/PillButton";
 import { Sheet } from "@/ui/Sheet";
-import { problemMessage } from "./connectionCopy";
 import { Troubleshooter } from "./Troubleshooter";
-
-/** The adapters a search heard so far, none before one ran or while Bluetooth refuses it. */
-function adaptersOf(discovery: Discovery): readonly ListedAdapter[] {
-  return discovery.status === "scanning" || discovery.status === "stopped"
-    ? discovery.adapters
-    : [];
-}
 
 /**
  * The legacy pairing sheet (components/AdapterSelectionModal.tsx): the adapters an 8 s search
@@ -35,7 +28,7 @@ export function PairingSheet({ visible, onClose }: { visible: boolean; onClose: 
   const [connecting, setConnecting] = useState<AdapterId | null>(null);
   const [connectError, setConnectError] = useState<string | null>(null);
   const [troubleshooting, setTroubleshooting] = useState(false);
-  const adapters = adaptersOf(discovery);
+  const adapters = foundAdapters(discovery);
   const scanning = discovery.status === "scanning";
   const error =
     connectError ??

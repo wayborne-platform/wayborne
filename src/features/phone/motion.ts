@@ -56,6 +56,24 @@ export const deviceMotion: MotionSource = {
   },
 };
 
+/**
+ * Whether the phone's motion sensor may be read now. Always on Android, where the sensor at this
+ * rate needs no permission; on iOS the Motion & Fitness permission is granted.
+ */
+export async function readMotionPermission() {
+  if (Platform.OS !== "ios") return true;
+  return (await DeviceMotion.getPermissionsAsync()).status === "granted";
+}
+
+/**
+ * Asks iOS for Motion & Fitness now, as car setup's permissions step does, rather than when the
+ * first drive starts; resolves whether it is granted. Android has nothing to ask and resolves true.
+ */
+export async function requestMotionPermission() {
+  if (Platform.OS !== "ios") return true;
+  return (await DeviceMotion.requestPermissionsAsync()).status === "granted";
+}
+
 /** The one motion store: the source in use. Only this module writes it. */
 const useMotionStore = create<{ source: MotionSource }>(() => ({ source: deviceMotion }));
 
