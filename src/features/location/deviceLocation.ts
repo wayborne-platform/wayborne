@@ -57,7 +57,10 @@ function placeNameFrom(address: Location.LocationGeocodedAddress | undefined) {
 /**
  * The phone's own location through `expo-location`, with the legacy foreground watch settings: one
  * fix at once, then Balanced accuracy every 10 s or 10 m (App.tsx setupLocationWatching). It is
- * the only source that can also deliver in the background (see `background.ts`). Failures are logged and deliver no fixes. The geocoder is the
+ * the only source that can also deliver in the background (see `background.ts`). Only the first
+ * fix may raise Google Play services' Location Accuracy prompt, and only with `mayAskForAccuracy`:
+ * measured on the emulator, expo-location shows it on every request while Android's network
+ * location provider (the Location Accuracy setting) is off, whatever accuracy is asked for. Failures are logged and deliver no fixes. The geocoder is the
  * platform's, as the legacy app's is, and posted limits come from the legacy Valhalla server.
  */
 export const deviceLocation: LocationProvider = {
@@ -65,7 +68,7 @@ export const deviceLocation: LocationProvider = {
     supportsBackground: true,
     readPermission: async () => permissionOf(await Location.getForegroundPermissionsAsync()),
     requestPermission: async () => permissionOf(await Location.requestForegroundPermissionsAsync()),
-    watch(clock, onFix): Cancel {
+    watch(clock, onFix, mayAskForAccuracy): Cancel {
       let active = true;
       let subscription: Location.LocationSubscription | null = null;
       const deliver = ({ coords }: Location.LocationObject) => {
@@ -78,14 +81,22 @@ export const deviceLocation: LocationProvider = {
           if (!active || permission.status !== Location.PermissionStatus.GRANTED) return;
           try {
             deliver(
-              await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
+              await Location.getCurrentPositionAsync({
+                accuracy: Location.Accuracy.Balanced,
+                mayShowUserSettingsDialog: mayAskForAccuracy,
+              }),
             );
           } catch (error) {
             console.warn("Could not read the current location:", error);
           }
           if (!active) return;
           const started = await Location.watchPositionAsync(
-            { accuracy: Location.Accuracy.Balanced, timeInterval: 10_000, distanceInterval: 10 },
+            {
+              accuracy: Location.Accuracy.Balanced,
+              timeInterval: 10_000,
+              distanceInterval: 10,
+              mayShowUserSettingsDialog: false,
+            },
             deliver,
           );
           if (active) subscription = started;

@@ -3,7 +3,11 @@ import { ActivityIndicator, Alert, Switch, Text, View } from "react-native";
 import { useCSSVariable } from "uniwind";
 import { useBackgroundRecording } from "@/features/drive";
 import { Icon } from "@/ui/Icon";
-import { turnOffBackgroundRecording, turnOnBackgroundRecording } from "./backgroundRecording";
+import {
+  backgroundStatus,
+  turnOffBackgroundRecording,
+  turnOnBackgroundRecording,
+} from "./backgroundRecording";
 
 /** "Never", "Just now", "5m ago", "3h ago" or "2d ago" (legacy BackgroundMonitoringCard formatLastUpdate). */
 function sinceLastUpdate(at: number | null) {
@@ -24,14 +28,17 @@ function useColour(token: string) {
 /**
  * Settings' Background Monitoring card, as the legacy BackgroundMonitoringCard: the setting on a
  * stock Switch, a description, a status box with when a background delivery last recorded and
- * whether background location runs, and a warning strip while it is on. Turning it on confirms
+ * whether background location runs, with why not when it could not start, and a warning strip
+ * while it is on. Turning it on confirms
  * first, then asks for the permissions; every outcome is an alert with the legacy card's copy. A
  * spinner stands in for the switch while the request runs. Preserved: the warning text is the
  * warning colour on its own tint, under 2:1 in light mode.
  */
 export function BackgroundMonitoringCard() {
   const enabled = useBackgroundRecording((background) => background.enabled);
-  const running = useBackgroundRecording((background) => background.running);
+  const service = useBackgroundRecording((background) => background.service);
+  const running = service.status === "running";
+  const problem = enabled ? backgroundStatus(service).detail : null;
   const lastUpdate = useBackgroundRecording((background) => background.lastUpdate);
   const [busy, setBusy] = useState(false);
   const primary = useColour("--color-primary");
@@ -104,7 +111,7 @@ export function BackgroundMonitoringCard() {
         className="mb-3 text-subtitle text-text-secondary"
       >
         {enabled
-          ? "Background tasks are enabled. Keep the paired WayCAN nearby for vehicle data; GPS can continue trip logging when it is unavailable."
+          ? "Background tasks are enabled. Keep the paired WayCAN nearby for vehicle data; without it, nothing is logged."
           : "Enable to keep trip logging active when switching apps, subject to phone background limits."}
       </Text>
       <View className="mt-2 rounded-chip bg-status-well p-3">
@@ -134,6 +141,14 @@ export function BackgroundMonitoringCard() {
             </Text>
           </View>
         </View>
+        {problem === null ? null : (
+          <Text
+            testID="settings-background-problem"
+            className="mb-1.5 text-caption text-text-secondary"
+          >
+            {problem}
+          </Text>
+        )}
       </View>
       {enabled ? (
         <View
@@ -142,8 +157,8 @@ export function BackgroundMonitoringCard() {
         >
           <Icon name="battery-alert" className="text-icon-3xs text-warning" />
           <Text className="ml-1.5 flex-1 text-small leading-4 font-medium text-warning">
-            Battery saver, OS limits, or losing Bluetooth can pause vehicle data. GPS trip logging
-            continues when available.
+            Battery saver, OS limits, or losing Bluetooth can pause vehicle data. Nothing is logged
+            until the WayCAN answers again.
           </Text>
         </View>
       ) : null}

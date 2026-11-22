@@ -14,6 +14,7 @@ export {
 export {
   type BackgroundDelivery,
   backgroundLocationTask,
+  backgroundStartFailure,
   newestDeliveredFix,
   readBackgroundLocationPermission,
   reconcileBackgroundLocation,

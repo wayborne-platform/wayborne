@@ -1,4 +1,4 @@
-import { changeBackgroundRecording } from "@/features/drive";
+import { type BackgroundService, changeBackgroundRecording } from "@/features/drive";
 import {
   requestBackgroundLocationPermission,
   requestLocationPermission,
@@ -49,4 +49,47 @@ export async function turnOnBackgroundRecording(): Promise<BackgroundChange> {
 export function turnOffBackgroundRecording(): BackgroundChange {
   const stored = changeBackgroundRecording(false);
   return stored.ok ? { ok: true } : { ok: false, message: stored.message };
+}
+
+/**
+ * What Live's badge and the Background Monitoring card say about the location service while the
+ * setting is on: `working` while it runs, starts, or is deliberately stopped because no trip is
+ * open; otherwise the badge says it is not logging and the action, and `detail` says why.
+ */
+export function backgroundStatus(service: BackgroundService): {
+  working: boolean;
+  badge: string;
+  detail: string | null;
+} {
+  switch (service.status) {
+    case "not-wanted":
+    case "running":
+      return { working: true, badge: "Background logging on", detail: null };
+    case "starting":
+      return { working: true, badge: "Starting background logging", detail: null };
+    case "failed":
+      switch (service.reason) {
+        case "app-not-on-screen":
+          return service.retried
+            ? {
+                working: false,
+                badge: "Background logging failed: turn it off and on",
+                detail:
+                  "Android would not start background logging while Wayborne was covered. Turn Background Monitoring off and on to try again.",
+              }
+            : {
+                working: false,
+                badge: "Background logging paused: reopen the app",
+                detail:
+                  "Android starts background logging only while Wayborne is on screen. It tries again when you reopen the app.",
+              };
+        case "refused":
+          return {
+            working: false,
+            badge: "Background logging failed: turn it off and on",
+            detail:
+              "Android would not start background logging. Turn Background Monitoring off and on to try again.",
+          };
+      }
+  }
 }

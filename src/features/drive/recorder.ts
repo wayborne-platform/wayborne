@@ -8,6 +8,7 @@ import {
 } from "@/features/adapter";
 import {
   type BackgroundDelivery,
+  backgroundStartFailure,
   type Fix,
   lookUpLimit,
   type PostedLimit,
@@ -42,7 +43,11 @@ import {
   loadBackgroundRecording,
   noteBackgroundUpdate,
 } from "./background";
-import { decideBackgroundDelivery } from "./backgroundPolicy";
+import {
+  decideBackgroundDelivery,
+  decideBackgroundService,
+  type ServiceCause,
+} from "./backgroundPolicy";
 import {
   type Decision,
   type DriveEvent,
@@ -210,6 +215,11 @@ function run(restart: () => void, launchedInForeground: boolean): Cancel {
   /** The running location watch, with its posted limits, and the clock it runs on, while a trip records. */
   let location: { watch: ReturnType<typeof watchLocation>; clock: Clock } | null = null;
   let latestFix: Fix | null = null;
+  /**
+   * Whether a location watch for the open trip has started in this run, so the next one may not
+   * show the Location Accuracy prompt: it shows at most once per trip in each run of the app.
+   */
+  let accuracyAsked = false;
   /** The running motion watch and the clock it stamps on, while a trip records. */
   let motion: { stop: Cancel; clock: Clock } | null = null;
   /** The newest motion reading's turning force during this recording, and whether it is in a turn. */
@@ -236,8 +246,8 @@ function run(restart: () => void, launchedInForeground: boolean): Cancel {
 
   /** Whether background location carries the trip now: the setting is on and the updates run. */
   const backgroundDriven = () => {
-    const { enabled, running } = backgroundStore.getState();
-    return enabled && running;
+    const { enabled, service } = backgroundStore.getState();
+    return enabled && service.status === "running";
   };
 
   /**
@@ -281,7 +291,9 @@ function run(restart: () => void, launchedInForeground: boolean): Cancel {
    * Watches location, and with it the posted limits, while a trip records, on the current clock,
    * and forgets the last fix when it stops, so a fix never outlives the drive it came from. While
    * background location carries the trip with the app away, the watch stops and each delivery
-   * brings the fix instead, so the two never both feed the trip.
+   * brings the fix instead, so the two never both feed the trip. Only the trip's first watch may
+   * show the Location Accuracy prompt (see `accuracyAsked`): measured on the emulator, asking on
+   * every start brought it back on each return to the screen, 26 times in 45 s.
    */
   const followLocation = () => {
     const wanted = state.status === "recording" && !(away && backgroundDriven());
@@ -290,13 +302,19 @@ function run(restart: () => void, launchedInForeground: boolean): Cancel {
       location = null;
       latestFix = null;
     }
-    if (wanted && !location)
+    if (wanted && !location) {
       location = {
-        watch: watchLocation(clock, (fix) => {
-          latestFix = fix;
-        }),
+        watch: watchLocation(
+          clock,
+          (fix) => {
+            latestFix = fix;
+          },
+          !accuracyAsked,
+        ),
         clock,
       };
+      accuracyAsked = true;
+    }
   };
 
   /** Writes turns or phone events to the open trip. */
@@ -348,28 +366,45 @@ function run(restart: () => void, launchedInForeground: boolean): Cancel {
 
   /**
    * Runs background location exactly while the setting is on and a trip is open (legacy
-   * backgroundLocationLifecycle.ts shouldRunBackgroundLocationTask), one change at a time. With
+   * backgroundLocationLifecycle.ts shouldRunBackgroundLocationTask), one change at a time, as
+   * `decideBackgroundService` says for this `cause`, and records the outcome in the store. With
    * the setting on but background permission withdrawn in phone Settings, it turns the setting
    * off instead, as the legacy app did at launch (backgroundService.ts initializeBackgroundService).
-   * Android starts the location service only while the app is on screen, and expo-location also
-   * refuses while another activity covers it, such as the Location Accuracy dialog the first fix
-   * can raise; a start that failed is tried again when the app is next on screen.
+   * Android starts the location service only while the app is in front, so a start while a system
+   * dialog covers it fails as `app-not-on-screen` and is retried once when the app is back.
    */
-  const followBackground = () => {
-    reconciling = reconciling
-      .then(async () => {
-        let wanted = backgroundStore.getState().enabled && state.status !== "idle" && !stopped;
+  const followBackground = (cause: ServiceCause) => {
+    reconciling = reconciling.then(async () => {
+      let wanted = backgroundStore.getState().enabled && state.status !== "idle" && !stopped;
+      try {
         if (wanted && (await readBackgroundLocationPermission()).status !== "granted") {
           changeBackgroundRecording(false);
           wanted = false;
         }
-        const running = await reconcileBackgroundLocation(wanted);
-        if (!stopped) backgroundStore.setState({ running });
-      })
-      .catch((error: unknown) => {
+      } catch (error) {
+        console.warn("Could not read background location permission:", error);
+      }
+      const action = decideBackgroundService(backgroundStore.getState().service, wanted, cause);
+      if (action === "keep" || stopped) return;
+      if (action === "start") backgroundStore.setState({ service: { status: "starting" } });
+      try {
+        const running = await reconcileBackgroundLocation(action === "start");
+        if (!stopped)
+          backgroundStore.setState({
+            service: running ? { status: "running" } : { status: "not-wanted" },
+          });
+      } catch (error) {
         console.warn("Could not change background location:", error);
-        if (!stopped) backgroundStore.setState({ running: false });
-      });
+        if (!stopped)
+          backgroundStore.setState({
+            service: {
+              status: "failed",
+              reason: backgroundStartFailure(error),
+              retried: cause === "returned",
+            },
+          });
+      }
+    });
   };
 
   /** Watches this app's lifecycle exactly while a trip is open. */
@@ -427,12 +462,13 @@ function run(restart: () => void, launchedInForeground: boolean): Cancel {
     if (decision.writes.some(({ kind }) => kind === "end")) {
       phone = freshPhoneState;
       live = false;
+      accuracyAsked = false;
     }
     armCheck();
     followLocation();
     followMotion();
     followLifecycle();
-    if (wasOpen !== (state.status !== "idle")) followBackground();
+    if (wasOpen !== (state.status !== "idle")) followBackground("changed");
     if (listKey(state) !== shown) refresh();
     if (decision.writes.some(({ kind }) => kind === "end")) nameTrips();
   }
@@ -444,7 +480,7 @@ function run(restart: () => void, launchedInForeground: boolean): Cancel {
     if (!restored) {
       restored = true;
       commit(() => restore(state, clock.now()));
-      followBackground();
+      followBackground("changed");
       refresh();
       nameTrips();
       // A cold launch into the foreground while a trip is open is the driver opening the app.
@@ -488,14 +524,18 @@ function run(restart: () => void, launchedInForeground: boolean): Cancel {
     if (away && state.status === "recording" && !backgroundDriven())
       commit(() => decide(state, { type: "adapter-gone" }, storage.mintTripId));
     if (!away) deliveredLimit = null;
-    if (!away && !backgroundStore.getState().running) followBackground();
+    if (!away) followBackground("returned");
     followLocation();
   });
 
   /** The setting changed: start or stop background location, and with it hand the watch over. */
   const unwatchSetting = backgroundStore.subscribe((now, before) => {
-    if (now.enabled !== before.enabled) followBackground();
-    if (now.enabled !== before.enabled || now.running !== before.running) followLocation();
+    if (now.enabled !== before.enabled) followBackground("changed");
+    if (
+      now.enabled !== before.enabled ||
+      (now.service.status === "running") !== (before.service.status === "running")
+    )
+      followLocation();
   });
 
   /**

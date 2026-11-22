@@ -1,4 +1,5 @@
 import type { ClockTime } from "@/lib/clock";
+import type { BackgroundService } from "./background";
 import { nextCheckAt, staleEnd, type TripState } from "./lifecycle";
 
 /*
@@ -57,5 +58,39 @@ export function decideBackgroundDelivery({
         ? { action: "resume" }
         : { action: "close", at: endsAt, reason: "stale" };
     }
+  }
+}
+
+/**
+ * Why the recorder looks at the location service: `changed` when the setting changes, a trip
+ * opens or closes, or the recorder starts; `returned` when the app comes back on screen.
+ */
+export type ServiceCause = "changed" | "returned";
+
+/**
+ * Whether to start or stop the location service, or leave it, given what it is, whether it is
+ * `wanted` (the setting is on and a trip is open) and the `cause`. Not wanted, it stops. Wanted, a
+ * change starts it unless it runs, so turning the setting on or a new trip always tries again. A
+ * return to the screen starts it only after one `app-not-on-screen` failure that has not been
+ * retried: Android refused because the app was covered or away, which coming back fixes. Any other
+ * failure, or a retry that failed, waits for the next change, so returning never starts it over
+ * and over. A start that fails on return is the retry (`retried`); one that fails on a change is not.
+ */
+export function decideBackgroundService(
+  service: BackgroundService,
+  wanted: boolean,
+  cause: ServiceCause,
+): "start" | "stop" | "keep" {
+  if (!wanted) return service.status === "not-wanted" ? "keep" : "stop";
+  switch (service.status) {
+    case "running":
+    case "starting":
+      return "keep";
+    case "not-wanted":
+      return "start";
+    case "failed":
+      return cause === "changed" || (service.reason === "app-not-on-screen" && !service.retried)
+        ? "start"
+        : "keep";
   }
 }

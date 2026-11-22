@@ -38,7 +38,9 @@ export type LocationPermission =
 /**
  * Where fixes come from. The device implementation wraps `expo-location`; the development feature
  * plays a fixture's route. `watch` delivers fixes stamped on `clock` until the returned function
- * is called, and delivers none without permission. `supportsBackground` is whether background
+ * is called, and delivers none without permission. With `mayAskForAccuracy`, the device's watch may
+ * show Google Play services' prompt to turn on Location Accuracy when that setting is off;
+ * without it, it never does. `supportsBackground` is whether background
  * location updates are this source's fixes: true only for the device, since a replayed route
  * runs on JS timers, which stop in the background.
  */
@@ -46,7 +48,7 @@ type LocationSource = {
   supportsBackground: boolean;
   readPermission(): Promise<LocationPermission>;
   requestPermission(): Promise<LocationPermission>;
-  watch(clock: Clock, onFix: (fix: Fix) => void): Cancel;
+  watch(clock: Clock, onFix: (fix: Fix) => void, mayAskForAccuracy: boolean): Cancel;
 };
 
 /**
@@ -144,9 +146,14 @@ function sameLimit(first: PostedLimit, second: PostedLimit) {
  * limit at the latest fix every 5 s of `clock` (see `followSpeedLimits`), until stopped. When
  * permission turns granted while it runs, the watch starts again, so a driver who allows location
  * mid-drive gets fixes from then on. It keeps the store's limit at the latest fix for Live, and
- * clears it when stopped. The trip recorder is the only caller, and only while a trip records.
+ * clears it when stopped. `mayAskForAccuracy` is whether it may show the Location Accuracy prompt
+ * (see `LocationSource`). The trip recorder is the only caller, and only while a trip records.
  */
-export function watchLocation(clock: Clock, onFix: (fix: Fix) => void): LimitFollower {
+export function watchLocation(
+  clock: Clock,
+  onFix: (fix: Fix) => void,
+  mayAskForAccuracy: boolean,
+): LimitFollower {
   const { provider } = useLocationStore.getState();
   let latestFix: Fix | null = null;
   let limits: LimitFollower | null = null;
@@ -160,13 +167,13 @@ export function watchLocation(clock: Clock, onFix: (fix: Fix) => void): LimitFol
     onFix(fix);
   };
   // The watch first, so a fix it delivers at once is there for the first lookup.
-  let stopWatch = provider.source.watch(clock, deliver);
+  let stopWatch = provider.source.watch(clock, deliver, mayAskForAccuracy);
   const follower = followSpeedLimits(clock, provider.speedLimits, () => latestFix, publish);
   limits = follower;
   const unsubscribe = useLocationStore.subscribe((store, previous) => {
     if (store.permission?.status === "granted" && previous.permission?.status !== "granted") {
       stopWatch();
-      stopWatch = provider.source.watch(clock, deliver);
+      stopWatch = provider.source.watch(clock, deliver, mayAskForAccuracy);
     }
   });
   return {

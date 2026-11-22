@@ -1,7 +1,11 @@
 // Defines the background location task on import, which expo-task-manager requires at module scope.
 import "./backgroundTask";
 
-export { changeBackgroundRecording, useBackgroundRecording } from "./background";
+export {
+  type BackgroundService,
+  changeBackgroundRecording,
+  useBackgroundRecording,
+} from "./background";
 export {
   changeScoringThreshold,
   readDeviceSetting,

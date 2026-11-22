@@ -19,12 +19,26 @@ const enabledKey = "background-recording";
 /** The wall-clock time the last background delivery recorded a sample (legacy flux_last_background_update). */
 const lastUpdateKey = "background-last-update";
 
+/** Why the location service could not start (see `backgroundStartFailure`). */
+type BackgroundFailure = "app-not-on-screen" | "refused";
+
+/**
+ * The location service as the recorder last left it. `not-wanted`: the setting is off or no trip
+ * is open, so it is deliberately stopped. `failed`: it was wanted and the start failed; `retried`
+ * says the automatic retry has been used (see `decideBackgroundService`).
+ */
+export type BackgroundService =
+  | { status: "not-wanted" }
+  | { status: "starting" }
+  | { status: "running" }
+  | { status: "failed"; reason: BackgroundFailure; retried: boolean };
+
 /** What screens read about background recording. */
 export type BackgroundRecording = {
   /** The driver's setting. */
   enabled: boolean;
-  /** Whether background location updates run now: only while the setting is on and a trip is open. */
-  running: boolean;
+  /** The location service, which runs only while the setting is on and a trip is open. */
+  service: BackgroundService;
   /** When a background delivery last recorded a sample, in epoch milliseconds, or null if never. */
   lastUpdate: number | null;
 };
@@ -35,7 +49,7 @@ export type BackgroundRecording = {
  */
 const useBackgroundStore = create<
   BackgroundRecording & { deliver: ((delivery: BackgroundDelivery) => Promise<void>) | null }
->(() => ({ enabled: false, running: false, lastUpdate: null, deliver: null }));
+>(() => ({ enabled: false, service: { status: "not-wanted" }, lastUpdate: null, deliver: null }));
 
 /** Reads background recording in a component, for example `useBackgroundRecording((b) => b.enabled)`. */
 export function useBackgroundRecording<T>(select: (background: BackgroundRecording) => T) {

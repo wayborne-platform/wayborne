@@ -55,6 +55,20 @@ export async function reconcileBackgroundLocation(wanted: boolean) {
   return run;
 }
 
+/**
+ * Why starting the updates failed, from what expo-location rejected with: `app-not-on-screen`
+ * when Android refused to start the location service because the app was not in front
+ * (ERR_FOREGROUND_SERVICE_START_NOT_ALLOWED), as while a system dialog covers it, which passes
+ * once the app is back; `refused` for anything else.
+ */
+export function backgroundStartFailure(error: unknown) {
+  return error instanceof Error &&
+    "code" in error &&
+    error.code === "ERR_FOREGROUND_SERVICE_START_NOT_ALLOWED"
+    ? "app-not-on-screen"
+    : "refused";
+}
+
 /** Background location permission as the system reports it now. */
 export async function readBackgroundLocationPermission() {
   return permissionOf(await Location.getBackgroundPermissionsAsync());
