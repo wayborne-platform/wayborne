@@ -5,12 +5,13 @@ import type { Scenario } from "../scripts/scenario.ts";
 /**
  * "Share" on the Wednesday 10:00 commute's trip screen draws the legacy trip card off screen,
  * captures it, and opens the real share sheet, which reads "Sharing image". The capture is the
- * PNG view-shot leaves in the app's internal or external cache; on Android the legacy scale is 1, so it is 1080 by
- * 1350 pixels (the 360 by 450 card at 3x). The run folder keeps it as `share-card.png` to look at.
+ * PNG the app moves into its cache as `wayborne-trip-<start time>.png`, the trip export's naming;
+ * on Android the legacy scale is 1, so it is 1080 by 1350 pixels (the 360 by 450 card at 3x). The
+ * run folder keeps it as `share-card.png` to look at.
  */
 export default {
   description:
-    "'Share' on the 10:00 commute's trip screen opens the system share sheet with 'Sharing image', and the shared PNG is 1080 by 1350 pixels.",
+    "'Share' on the 10:00 commute's trip screen opens the system share sheet with 'Sharing image', and the shared PNG is named wayborne-trip-<start time>.png and is 1080 by 1350 pixels.",
   startsAt: "home-screen",
   steps: [
     {
@@ -35,10 +36,10 @@ export default {
       },
     },
     {
-      name: "The shared image is a 1080 by 1350 PNG",
+      name: "The shared image is a named 1080 by 1350 PNG",
       run: async (app) => {
-        // view-shot writes to whichever of the internal and external cache has more free space,
-        // and on the emulator both sit on one partition, so either may hold it.
+        // The app moves view-shot's capture out of whichever cache view-shot picked into its own
+        // cache, so both caches are listed: the named file must be the only capture left.
         const captures = (
           await Promise.all(
             (["cache", "external-cache"] as const).map(async (folder) =>
@@ -47,14 +48,22 @@ export default {
           )
         )
           .flat()
-          .filter(
-            (file) =>
-              file.split("/").at(-1)?.startsWith("ReactNative-snapshot-image") === true &&
-              file.endsWith(".png"),
-          );
+          .filter((file) => {
+            const name = file.split("/").at(-1) ?? "";
+            return (
+              name.startsWith("ReactNative-snapshot-image") ||
+              /^wayborne-trip-[\dT-]+Z\.png$/.test(name)
+            );
+          });
         const [capture, ...others] = captures;
-        if (capture === undefined || others.length > 0)
-          throw new Error(`Expected one captured image, found ${JSON.stringify(captures)}.`);
+        if (
+          capture === undefined ||
+          others.length > 0 ||
+          !capture.startsWith("cache/wayborne-trip-")
+        )
+          throw new Error(
+            `Expected one image named cache/wayborne-trip-<start time>.png, found ${JSON.stringify(captures)}.`,
+          );
         const png = await readFile(await app.pullAppFile(capture, "share-card.png"));
         // A PNG's IHDR chunk holds the width and height, big-endian, at bytes 16 and 20.
         const signature = png.subarray(1, 4).toString("ascii");
