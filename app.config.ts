@@ -44,17 +44,22 @@ function resolveAppVariant(value = "development"): AppVariant {
 const variant = variants[resolveAppVariant(process.env.APP_VARIANT)];
 
 /**
- * Takes "fetch" back out of the iOS background modes. Expo applies expo-task-manager's plugin
- * whenever the package is installed, and it adds "fetch"; background recording needs only the
- * "location" mode, which the expo-location plugin adds.
+ * Sets the iOS background modes background recording needs: "location", which the expo-location
+ * plugin adds, and "bluetooth-central", added here (the legacy app had both, app.json). Without
+ * "bluetooth-central" iOS suspends most Bluetooth work while the app is in the background, so an
+ * open trip could not keep reading the adapter. It also takes out "fetch": Expo applies
+ * expo-task-manager's plugin whenever the package is installed, and it adds "fetch", which
+ * nothing uses.
  */
-function withoutBackgroundFetch<Config extends ExpoConfig>(config: Config): Config {
+function withBackgroundModes<Config extends ExpoConfig>(config: Config): Config {
   return {
     ...config,
     ...withInfoPlist(config, (plist) => {
       const modes = plist.modResults.UIBackgroundModes;
-      if (Array.isArray(modes))
-        plist.modResults.UIBackgroundModes = modes.filter((mode) => mode !== "fetch");
+      const kept = Array.isArray(modes) ? modes.filter((mode) => mode !== "fetch") : [];
+      plist.modResults.UIBackgroundModes = kept.includes("bluetooth-central")
+        ? kept
+        : [...kept, "bluetooth-central"];
       return plist;
     }),
   };
@@ -174,6 +179,7 @@ const config = {
       // location and the location foreground service (which adds POST_NOTIFICATIONS for its
       // notification). Both strings are the legacy app's (app.json). expo-task-manager's own
       // plugin is left out on purpose: it adds the "fetch" background mode, which nothing uses.
+      // withBackgroundModes adds "bluetooth-central" so the adapter keeps talking in the background.
       "expo-location",
       {
         locationWhenInUsePermission:
@@ -189,9 +195,9 @@ const config = {
       },
     ],
     [
-      // Foreground Bluetooth LE only: no background mode and no restore identifier. Android gets
-      // BLUETOOTH_SCAN (flagged neverForLocation) and BLUETOOTH_CONNECT, and location for the scan
-      // only up to Android 11. The iOS string and both options are the legacy app's (app.json).
+      // No restore identifier. The "bluetooth-central" background mode comes from
+      // withBackgroundModes. Android gets BLUETOOTH_SCAN (flagged neverForLocation) and
+      // BLUETOOTH_CONNECT, and location for the scan only up to Android 11. The iOS string and both options are the legacy app's (app.json).
       "react-native-ble-manager",
       {
         bluetoothAlwaysPermission:
@@ -225,4 +231,4 @@ const config = {
   },
 } satisfies ExpoConfig;
 
-export default withWidgetLogo(withoutBackgroundFetch(config));
+export default withWidgetLogo(withBackgroundModes(config));
