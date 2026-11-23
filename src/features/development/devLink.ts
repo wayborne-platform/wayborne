@@ -47,7 +47,7 @@ type Replay = {
   phone: { kind: "script"; name: string | null } | { kind: "device" };
   central: StandInBehaviour;
   pick: boolean;
-  activity: StandInStarts;
+  activity: StandInStarts | "device";
 };
 
 const behaviours = ["adapter", "nothing", "bluetooth-off", "permission-refused"] as const;
@@ -116,8 +116,10 @@ function localTimeParam(query: URLSearchParams) {
  * adapter reconnects by itself.
  * `codes=<none|one|several|unlisted|silent>` (default none) is what the car's computer holds for
  * the check-engine reads; see `carCodes` in replayTransport.ts.
- * `activity=<allowed|refused>` (default allowed) is how the stand-in Live Activity host answers a
- * start: refused answers as iOS does with Live Activities turned off (see standInActivity.ts).
+ * `activity=<allowed|refused|device>` (default allowed) is how the stand-in Live Activity host
+ * answers a start: refused answers as iOS does with Live Activities turned off (see
+ * standInActivity.ts). device keeps the host in place, which is the platform's own (the real Live
+ * Activity on iOS) unless an earlier link of this run put the stand-in there.
  * `motion=<none|drive|device>` (default none: the sensor never reads, so no sample carries motion)
  * is what the phone's motion sensor reads: the drive's motion timeline, or the phone's own sensor.
  * `phone=<none|device|script name>` (default none: no lifecycle change) is this app's lifecycle:
@@ -203,8 +205,11 @@ function parseQuery(query: URLSearchParams): Parsed {
       problem: `phone must be none, device or one of ${scripts.join(", ")}. Got "${phoneName}".`,
     };
   const activityName = query.get("activity") ?? "allowed";
-  if (activityName !== "allowed" && activityName !== "refused")
-    return { ok: false, problem: `activity must be allowed or refused. Got "${activityName}".` };
+  if (activityName !== "allowed" && activityName !== "refused" && activityName !== "device")
+    return {
+      ok: false,
+      problem: `activity must be allowed, refused or device. Got "${activityName}".`,
+    };
   const clock = acceleratedClock(speed, clockFrom, reading);
   return {
     ok: true,
@@ -264,7 +269,7 @@ function describeScan(scan: SensorScan) {
  * replaces the phone's location with the replay's (and the trip map's route snapping with the
  * drive's own route, unless `location=device`) and the Bluetooth central with a stand-in whose
  * adapter plays that drive, and the Live Activity host with the stand-in that logs every call
- * (standInActivity.ts), picks that adapter as a driver would (unless `pick=none`), and
+ * (standInActivity.ts) unless `activity=device`, picks that adapter as a driver would (unless `pick=none`), and
  * returns "/live" to show it. Returns null for any other link. A malformed dev link starts
  * nothing and warns. The app must already be running: the adapter session starts with the root
  * layout, and a pick before then is dropped.
@@ -316,7 +321,7 @@ export function openDevLink(url: string) {
         : createReplayLifecycle(drive, playhead, phone.name),
     );
     replaceCentral(createStandInCentral({ drive, playhead, away, codes }, central));
-    replaceActivityHost(standInActivityHost(activity));
+    if (activity !== "device") replaceActivityHost(standInActivityHost(activity));
     if (pick) void connectAdapter(standInAdapter);
   } else console.warn(`Dev link ignored: ${parsed.problem}`);
   return "/live";
