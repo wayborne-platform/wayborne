@@ -1,6 +1,7 @@
+import { File, Paths } from "expo-file-system";
 import { type ComponentRef, useRef } from "react";
 import { PixelRatio, Platform, View } from "react-native";
-import { captureRef, releaseCapture } from "react-native-view-shot";
+import { captureRef } from "react-native-view-shot";
 import { ScopedTheme } from "uniwind";
 import { create } from "zustand";
 import { currentExchange, untilPainted } from "./exchange";
@@ -17,6 +18,14 @@ const outputScale = Platform.OS === "ios" ? PixelRatio.get() : 1;
 /** The longest a card may take to lay out and load its wordmark. */
 const readyTimeoutMs = 5_000;
 
+/**
+ * The shared image's file name, in the style of the trip export's (archiveFiles.ts): the app,
+ * "trip", and the trip's start time, such as `wayborne-trip-2026-11-11T16-00-00-000Z.png`.
+ */
+function cardFileName(startedAt: number) {
+  return `wayborne-trip-${new Date(startedAt).toISOString().replaceAll(/[:.]/g, "-")}.png`;
+}
+
 /** A mounted View, which view-shot captures. */
 type HostView = ComponentRef<typeof View>;
 
@@ -30,8 +39,9 @@ const useShareCardStore = create<{ pending: Pending | null }>(() => ({ pending: 
 
 /**
  * Shares a trip as the legacy share card image: mounts the card in `ShareCardHost`, waits for it
- * to lay out and load its wordmark, captures it as a 1080 by 1350 PNG, and opens the share sheet
- * with the title "Share trip". Rejects when the card was not ready within 5 s, the capture failed,
+ * to lay out and load its wordmark, captures it as a 1080 by 1350 PNG, moves it into the app's
+ * cache under `cardFileName` (view-shot names it at random), and opens the share sheet with the
+ * title "Share trip". Rejects when the card was not ready within 5 s, the capture failed,
  * or sharing is unavailable; dismissing the sheet resolves. The card unmounts either way.
  */
 export async function shareTripCard(card: TripCard) {
@@ -51,18 +61,22 @@ export async function shareTripCard(card: TripCard) {
   useShareCardStore.setState({
     pending: { card, laidOut: (view) => laidOut(view), imageSettled: () => imageSettled() },
   });
-  let uri: string | null = null;
+  let capture: File | null = null;
   try {
     const [view] = await Promise.race([ready, timedOut]);
     clearTimeout(timer);
     // Layout is done, but the SVG draws on the following frame.
     await untilPainted();
-    uri = await captureRef(view, {
-      format: "png",
-      width: imageWidth / outputScale,
-      height: imageHeight / outputScale,
-    });
-    await currentExchange().share(uri, {
+    capture = new File(
+      await captureRef(view, {
+        format: "png",
+        width: imageWidth / outputScale,
+        height: imageHeight / outputScale,
+      }),
+    );
+    // Moving updates `capture` to the new path, so the cleanup below finds the file either way.
+    await capture.move(new File(Paths.cache, cardFileName(card.startedAt)), { overwrite: true });
+    await currentExchange().share(capture.uri, {
       dialogTitle: "Share trip",
       mimeType: "image/png",
       UTI: "public.png",
@@ -72,7 +86,7 @@ export async function shareTripCard(card: TripCard) {
     useShareCardStore.setState({ pending: null });
     // Android resolves the share before the receiving app may have read the file, so the capture
     // stays in the cache there, as the legacy app left it.
-    if (uri !== null && Platform.OS === "ios") releaseCapture(uri);
+    if (capture?.exists === true && Platform.OS === "ios") capture.delete();
   }
 }
 
