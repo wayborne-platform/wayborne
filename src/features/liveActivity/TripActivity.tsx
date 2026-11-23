@@ -17,7 +17,9 @@ import {
   foregroundStyle,
   frame,
   gaugeStyle,
+  kerning,
   lineLimit,
+  minimumScaleFactor,
   monospacedDigit,
   multilineTextAlignment,
   offset,
@@ -122,7 +124,8 @@ function TripActivityLayout(props: TripActivityProps, environment: LiveActivityE
   /**
    * The score arc in its band colour with the number inside, or a check where the number would not
    * fit. The number sits over the gauge rather than in its `currentValueLabel`, which the widget
-   * renderer drops (it gives a gauge no children).
+   * renderer drops (it gives a gauge no children). The number shrinks to fit inside the arc, so a
+   * score of 100 does not run over it.
    */
   const scoreRing = (place: Place, score: number | null, check: boolean) =>
     score === null ? (
@@ -148,7 +151,11 @@ function TripActivityLayout(props: TripActivityProps, environment: LiveActivityE
             modifiers={[
               font({ size: sizes[place].score, weight: "bold" }),
               monospacedDigit(),
+              kerning(-0.5),
+              lineLimit(1),
+              minimumScaleFactor(0.5),
               foregroundStyle(primary),
+              frame({ width: sizes[place].scoreRing * 0.72 }),
             ]}
           >
             {String(score)}
