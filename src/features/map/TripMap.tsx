@@ -17,7 +17,7 @@ import { badgeLooks, type Bounds, boundsOf, RoutingCredit, type TripMapProps } f
  * Points kept clear at the screen's edges when framing: the floating title bar with its notice at
  * the top, and at the bottom Apple's logo and Legal link with the routing chip above them.
  */
-const overlayClearance = { top: 160, bottom: 88, left: 16, right: 16 };
+const overlayClearance = { top: 160, bottom: 112, left: 16, right: 16 };
 
 /** Stacking on the map: event pins above the endpoint badges, as the legacy map ordered them. */
 const layers = { badge: 1, pin: 2 } as const;
@@ -51,7 +51,8 @@ function colourOf(token: string | number | undefined) {
  * event pins above them as stock pins in their kind's colour, framed to fit all of them; when a
  * snapped route replaces the recorded one, the frame moves to it. Each mark shows its callout
  * when tapped. Apple Maps follows the app theme and draws its own logo and Legal link; the chip
- * above them carries the routing credit while a snapped route is drawn. The trip map screen
+ * 64 pt above the safe area, clear of them, carries the routing credit while a snapped route is
+ * drawn. The trip map screen
  * renders it.
  */
 export function TripMap({ route, badges, pins }: TripMapProps) {
@@ -139,7 +140,7 @@ export function TripMap({ route, badges, pins }: TripMapProps) {
       {route.kind === "snapped" ? (
         <View
           testID="trip-map-attribution"
-          className="absolute bottom-safe-offset-10 left-2 max-w-map-chip rounded-bar bg-map-chip px-2 py-1"
+          className="absolute bottom-safe-offset-16 left-2 max-w-map-chip rounded-bar bg-map-chip px-2 py-1"
         >
           <RoutingCredit />
         </View>
