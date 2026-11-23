@@ -602,9 +602,9 @@ function PermissionsStep({ busy, run }: { busy: boolean; run: Run }) {
 }
 
 /**
- * Configure: "Trip recording" (App open or In background) through background recording's own
- * turn-on and turn-off flows, so choosing In background asks for its permissions in their order
- * and a refusal is the error line; "Speeding tolerance" (0, 5 or 10 mph) through the settings'
+ * Configure: "Trip recording" (App open or In background; the legacy copy, with its Android
+ * sentence on Android only) through background recording's own turn-on and turn-off flows, so
+ * choosing In background asks for its permissions in their order and a refusal is the error line; "Speeding tolerance" (0, 5 or 10 mph) through the settings'
  * threshold, which rescores trips; and whether the WayCAN is connected now.
  */
 function ConfigureStep({ connected, busy, run }: { connected: boolean; busy: boolean; run: Run }) {
@@ -622,7 +622,7 @@ function ConfigureStep({ connected, busy, run }: { connected: boolean; busy: boo
       <WizardCard
         testID="car-setup-recording"
         title="Trip recording"
-        detail="Background recording needs Always location access. On Android, choose Allow all the time. It uses more battery and is subject to phone background limits."
+        detail={`Background recording needs Always location access.${Platform.OS === "android" ? " On Android, choose Allow all the time." : ""} It uses more battery and is subject to phone background limits.`}
       >
         <View accessibilityRole="radiogroup" className="flex-row gap-2">
           {[false, true].map((on) => (
