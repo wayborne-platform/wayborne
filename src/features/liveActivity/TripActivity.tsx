@@ -1,4 +1,13 @@
-import { Gauge, HStack, Image, ProgressView, Text, VStack, ZStack } from "@expo/ui/swift-ui";
+import {
+  Gauge,
+  HStack,
+  Image,
+  ProgressView,
+  Spacer,
+  Text,
+  VStack,
+  ZStack,
+} from "@expo/ui/swift-ui";
 import {
   accessibilityElement,
   accessibilityHidden,
@@ -77,12 +86,23 @@ function TripActivityLayout(props: TripActivityProps, environment: LiveActivityE
       </Text>
     ) : null;
 
-  /** The amber pause glyph, alone when stale, inside the draining ring when held. */
+  /** The amber pause glyph, inside the draining ring when held. */
   const pause = (place: Place) => (
     <Image systemName="pause.fill" size={sizes[place].glyph} color={palette.held} />
   );
 
-  /** The amber ring that drains from the drop to the end of the grace period, with the pause glyph. */
+  /** The pause glyph alone when stale, in the logo's frame so the words line up with the other phases. */
+  const stalePause = (place: Place) => (
+    <ZStack modifiers={[frame({ width: sizes[place].logo, height: sizes[place].logo })]}>
+      {pause(place)}
+    </ZStack>
+  );
+
+  /**
+   * The amber ring that drains from the drop to the end of the grace period, with the pause glyph.
+   * SwiftUI draws a countdown inside a timed ring and the renderer passes no label to replace it,
+   * so a clear foreground hides it while the tint still paints the ring; the timer slot shows it.
+   */
   const heldRing = (place: Place, droppedAt: number, heldUntil: number) => (
     <ZStack modifiers={[frame({ width: sizes[place].ring, height: sizes[place].ring })]}>
       <ProgressView
@@ -90,6 +110,7 @@ function TripActivityLayout(props: TripActivityProps, environment: LiveActivityE
         countsDown
         modifiers={[
           progressViewStyle("circular"),
+          foregroundStyle("clear"),
           tint(palette.held),
           frame({ width: sizes[place].ring, height: sizes[place].ring }),
         ]}
@@ -98,37 +119,47 @@ function TripActivityLayout(props: TripActivityProps, environment: LiveActivityE
     </ZStack>
   );
 
-  /** The score arc in its band colour with the number inside, or a check where the number would not fit. */
+  /**
+   * The score arc in its band colour with the number inside, or a check where the number would not
+   * fit. The number sits over the gauge rather than in its `currentValueLabel`, which the widget
+   * renderer drops (it gives a gauge no children).
+   */
   const scoreRing = (place: Place, score: number | null, check: boolean) =>
     score === null ? (
       logo(place)
     ) : (
-      <Gauge
-        value={score}
-        min={0}
-        max={100}
-        currentValueLabel={
-          check ? (
-            <Image systemName="checkmark" size={sizes[place].glyph} />
-          ) : (
-            <Text
-              modifiers={[font({ size: sizes[place].score, weight: "bold" }), monospacedDigit()]}
-            >
-              {String(score)}
-            </Text>
-          )
-        }
-        modifiers={[
-          gaugeStyle("circularCapacity"),
-          tint(palette.band ?? palette.held),
-          frame({ width: sizes[place].scoreRing, height: sizes[place].scoreRing }),
-        ]}
-      />
+      <ZStack
+        modifiers={[frame({ width: sizes[place].scoreRing, height: sizes[place].scoreRing })]}
+      >
+        <Gauge
+          value={score}
+          min={0}
+          max={100}
+          modifiers={[
+            gaugeStyle("circularCapacity"),
+            tint(palette.band ?? palette.held),
+            frame({ width: sizes[place].scoreRing, height: sizes[place].scoreRing }),
+          ]}
+        />
+        {check ? (
+          <Image systemName="checkmark" size={sizes[place].glyph} />
+        ) : (
+          <Text
+            modifiers={[
+              font({ size: sizes[place].score, weight: "bold" }),
+              monospacedDigit(),
+              foregroundStyle(primary),
+            ]}
+          >
+            {String(score)}
+          </Text>
+        )}
+      </ZStack>
     );
 
   /** The leading mark of a presentation: the logo, the held ring, the pause glyph, or the score. */
   const mark = (place: Place) => {
-    if (stale) return pause(place);
+    if (stale) return stalePause(place);
     switch (props.phase) {
       case "recording":
         return (
@@ -243,6 +274,7 @@ function TripActivityLayout(props: TripActivityProps, environment: LiveActivityE
         <VStack alignment="leading" spacing={2}>
           <HStack alignment="firstTextBaseline">
             {title("banner")}
+            <Spacer minLength={8} />
             {timer("banner")}
           </HStack>
           {subtitle}
@@ -256,14 +288,13 @@ function TripActivityLayout(props: TripActivityProps, environment: LiveActivityE
       </VStack>
     ),
     expandedBottom: (
-      <VStack
-        alignment="leading"
-        spacing={1}
-        modifiers={[accessibilityHidden(props.phase === "finished")]}
-      >
-        {title("expanded")}
-        {subtitle}
-      </VStack>
+      <HStack modifiers={[accessibilityHidden(props.phase === "finished")]}>
+        <VStack alignment="leading" spacing={1}>
+          {title("expanded")}
+          {subtitle}
+        </VStack>
+        <Spacer minLength={0} />
+      </HStack>
     ),
     compactLeading: <VStack modifiers={spoken}>{named("compact")}</VStack>,
     compactTrailing: (
