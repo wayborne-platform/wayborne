@@ -1,0 +1,48 @@
+name: iOS simulator
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  simulator:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Boot an iPhone simulator
+        run: |
+          xcrun simctl list devicetypes | grep -i "iPhone 16 " || true
+          UDID=$(xcrun simctl create ci-iphone com.apple.CoreSimulator.SimDeviceType.iPhone-16 com.apple.CoreSimulator.SimRuntime.iOS-18-5 2>/dev/null || xcrun simctl list devices available | grep -m1 -oE '[0-9A-F-]{36}')
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+
+      - name: Build and launch the app in the simulator
+        run: pnpm exec expo run:ios --device "$UDID" --configuration Debug --no-bundler
+
+      - name: Wait for the app to render and take a screenshot
+        run: |
+          sleep 30
+          xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/simulator.png"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: simulator-screenshot
+          path: ${{ runner.temp }}/simulator.png
+          if-no-files-found: warn
