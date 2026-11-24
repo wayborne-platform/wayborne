@@ -48,3 +48,12 @@ jobs:
           name: simulator-screenshot
           path: ${{ runner.temp }}/simulator.png
           if-no-files-found: warn
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: xcodebuild-logs
+          path: |
+            .expo/xcodebuild.log
+            ios/build/**/*.log
+          if-no-files-found: warn
