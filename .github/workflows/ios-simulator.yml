@@ -2,6 +2,8 @@ name: iOS simulator
 
 on:
   workflow_dispatch:
+  push:
+    branches: [ios-simulator-ci]
 
 permissions:
   contents: read
