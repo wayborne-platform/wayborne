@@ -56,6 +56,9 @@ jobs:
         run: |
           LOG=.expo/xcodebuild.log
           ls -la .expo || true
+          echo "== xcodebuild-error.log =="
+          cat .expo/xcodebuild-error.log || true
+          echo "== resolve output =="
           if [ -f "$LOG" ]; then
             echo "== error and resolve lines =="
             grep -nE "error|Could not|resolve|Package|package|cannot|unable|failed|invalid" "$LOG" | grep -v "Explicit dependency" | head -200
