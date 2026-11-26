@@ -69,7 +69,8 @@ jobs:
           echo "== resolve output =="
           if [ -f "$LOG" ]; then
             echo "== error and resolve lines =="
-            grep -nE "error|Could not|resolve|Package|package|cannot|unable|failed|invalid" "$LOG" | grep -v "Explicit dependency" | head -200
+            echo "== real compiler/linker errors (last 150) =="
+            grep -nE "error:|fatal error|ld: |Undefined symbol|clang: error|swift.*error|PhaseScriptExecution|Command PhaseScriptExecution|exited with" "$LOG" | grep -vE "Explicit dependency|Implicit dependency" | tail -150
             echo "== last 150 lines =="
             tail -150 "$LOG"
           else
