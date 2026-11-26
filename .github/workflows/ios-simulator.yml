@@ -37,6 +37,7 @@ jobs:
       - name: Build and launch the app in the simulator
         env:
           RCT_USE_PREBUILT_RNCORE: "0"
+          EXPO_USE_PRECOMPILED_MODULES: "0"
         run: pnpm exec expo run:ios --device "$UDID" --configuration Debug --no-bundler
 
       - name: Wait for the app to render and take a screenshot
