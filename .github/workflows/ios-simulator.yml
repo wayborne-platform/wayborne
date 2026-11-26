@@ -51,6 +51,21 @@ jobs:
           path: ${{ runner.temp }}/simulator.png
           if-no-files-found: warn
 
+      - name: Print the xcodebuild errors into the job log
+        if: failure()
+        run: |
+          LOG=.expo/xcodebuild.log
+          ls -la .expo || true
+          if [ -f "$LOG" ]; then
+            echo "== error and resolve lines =="
+            grep -nE "error|Could not|resolve|Package|package|cannot|unable|failed|invalid" "$LOG" | grep -v "Explicit dependency" | head -200
+            echo "== last 150 lines =="
+            tail -150 "$LOG"
+          else
+            echo "no xcodebuild log at $LOG"
+          fi
+          cd ios 2>/dev/null && xcodebuild -workspace WayborneRedoDev.xcworkspace -scheme WayborneRedoDev -configuration Debug -resolvePackageDependencies 2>&1 | tail -150 || true
+
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
