@@ -10,12 +10,20 @@ permissions:
 
 jobs:
   simulator:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+
+      - name: Select the newest Xcode 26 (ExpoModulesJSI needs Swift tools 6.2)
+        run: |
+          XC=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
+          echo "using $XC"
+          sudo xcode-select -s "$XC"
+          xcodebuild -version
+          swift --version
 
       - uses: pnpm/action-setup@v4
 
