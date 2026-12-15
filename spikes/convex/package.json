@@ -1,0 +1,16 @@
+{
+  "name": "convex-spike",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "backend": "CONVEX_AGENT_MODE=anonymous convex dev --local --typecheck disable"
+  },
+  "dependencies": {
+    "convex": "1.51.2",
+    "fflate": "0.8.4"
+  },
+  "devDependencies": {
+    "@types/node": "24.10.1",
+    "typescript": "5.9.3"
+  }
+}
