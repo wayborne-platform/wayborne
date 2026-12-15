@@ -44,6 +44,15 @@ function resolveAppVariant(value = "development"): AppVariant {
 const variant = variants[resolveAppVariant(process.env.APP_VARIANT)];
 
 /**
+ * The EAS project link, from env so the repo holds no account values. The release workflow sets
+ * both from GitHub environment variables. Unset or empty leaves the app unlinked, which local dev
+ * and CI need. The Live Activity extension needs no entry here: expo-widgets adds it, with its app
+ * group, to `extra.eas.build.experimental.ios.appExtensions`, where EAS reads extension targets.
+ */
+const easProjectId = process.env.EAS_PROJECT_ID?.trim();
+const easOwner = process.env.EAS_PROJECT_OWNER?.trim();
+
+/**
  * Sets the iOS background modes background recording needs: "location", which the expo-location
  * plugin adds, and "bluetooth-central", added here (the legacy app had both, app.json). Without
  * "bluetooth-central" iOS suspends most Bluetooth work while the app is in the background, so an
@@ -229,6 +238,8 @@ const config = {
     typedRoutes: true,
     reactCompiler: true,
   },
+  ...(easOwner ? { owner: easOwner } : {}),
+  ...(easProjectId ? { extra: { eas: { projectId: easProjectId } } } : {}),
 } satisfies ExpoConfig;
 
 export default withWidgetLogo(withBackgroundModes(config));

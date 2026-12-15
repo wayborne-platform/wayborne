@@ -1,0 +1,132 @@
+# Builds the iOS app on a macOS runner with `eas build --local`. EAS supplies the signing
+# credentials. A production build goes to TestFlight through `eas submit`; a preview build goes to
+# `eas upload`, which prints an install link for testers. Manual only. Android is not released yet.
+#
+# Needs, all in the GitHub environment `release` (limit it to the `main` branch):
+#   secrets.EXPO_TOKEN        Expo access token, ideally a robot user's.
+#   vars.EAS_PROJECT_ID       EAS project ID. app.config.ts reads it as extra.eas.projectId.
+#   vars.EAS_PROJECT_OWNER    Expo account that owns the project. app.config.ts reads it as owner.
+#   vars.ASC_APP_ID           App Store Connect app ID (digits). Production only.
+# Optional repository or environment variable:
+#   vars.IOS_RELEASE_RUNNER   macOS runner label. Defaults to macos-26.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: EAS build profile. production goes to TestFlight, preview to an install link.
+        type: choice
+        default: production
+        options:
+          - production
+          - preview
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  ios:
+    name: Build iOS (${{ inputs.profile }})
+    # Forks have no access to the environment, so skip them outright.
+    if: github.repository == 'wayborne-platform/wayborne-redo'
+    environment: release
+    runs-on: ${{ vars.IOS_RELEASE_RUNNER || 'macos-26' }}
+    timeout-minutes: 90
+    env:
+      PROFILE: ${{ inputs.profile }}
+      EAS_PROJECT_ID: ${{ vars.EAS_PROJECT_ID }}
+      EAS_PROJECT_OWNER: ${{ vars.EAS_PROJECT_OWNER }}
+    steps:
+      - name: Check secrets and variables
+        env:
+          HAS_EXPO_TOKEN: ${{ secrets.EXPO_TOKEN != '' }}
+          ASC_APP_ID: ${{ vars.ASC_APP_ID }}
+        run: |
+          missing=()
+          [ "$HAS_EXPO_TOKEN" = "true" ] || missing+=("secret EXPO_TOKEN")
+          [ -n "$EAS_PROJECT_ID" ] || missing+=("variable EAS_PROJECT_ID")
+          [ -n "$EAS_PROJECT_OWNER" ] || missing+=("variable EAS_PROJECT_OWNER")
+          if [ "$PROFILE" = "production" ] && [ -z "$ASC_APP_ID" ]; then
+            missing+=("variable ASC_APP_ID")
+          fi
+          if [ "${#missing[@]}" -gt 0 ]; then
+            for name in "${missing[@]}"; do
+              echo "::error::Missing $name in the GitHub environment 'release'."
+            done
+            exit 1
+          fi
+          if [ "$PROFILE" = "production" ] && ! [[ "$ASC_APP_ID" =~ ^[0-9]+$ ]]; then
+            echo "::error::ASC_APP_ID must be digits only, the number in the App Store Connect app URL."
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Reads the pnpm version from packageManager in package.json.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      # No EXPO_TOKEN on install steps: dependencies run install scripts.
+      - run: pnpm install --frozen-lockfile
+
+      # Seconds here instead of a failed build after the native compile.
+      - run: pnpm check
+
+      - name: Install EAS CLI
+        run: npm install --global eas-cli@27.11.0
+
+      # Local builds ignore the `image` field in eas.json, so the runner image picks Xcode.
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Build
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: >-
+          eas build
+          --platform ios
+          --profile "$PROFILE"
+          --local
+          --non-interactive
+          --output "$RUNNER_TEMP/wayborne.ipa"
+
+      # ascAppId has no CLI flag or env form in eas-cli, so it is written into eas.json here.
+      - name: Submit to TestFlight
+        if: inputs.profile == 'production'
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          ASC_APP_ID: ${{ vars.ASC_APP_ID }}
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const eas = JSON.parse(fs.readFileSync("eas.json", "utf8"));
+            eas.submit.production.ios.ascAppId = process.env.ASC_APP_ID;
+            fs.writeFileSync("eas.json", JSON.stringify(eas, null, 2));
+          '
+          eas submit \
+            --platform ios \
+            --profile production \
+            --path "$RUNNER_TEMP/wayborne.ipa" \
+            --what-to-test "$(git log -1 --format=%s)" \
+            --non-interactive
+
+      - name: Upload for internal install
+        if: inputs.profile == 'preview'
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: >-
+          eas upload
+          --platform ios
+          --build-path "$RUNNER_TEMP/wayborne.ipa"
+          --non-interactive
