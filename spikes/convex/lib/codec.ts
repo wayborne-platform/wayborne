@@ -160,16 +160,12 @@ function writeNumbers(out: Writer, values: readonly number[], scale: Scale, loss
     return;
   }
   out.byte(1);
-  const bits = new BigUint64Array(values.length);
-  const view = new Float64Array(bits.buffer);
-  view.set(values);
-  let previous = 0n;
-  for (let i = 0; i < bits.length; i += 1) {
-    const current = bits[i]!;
-    bits[i] = current ^ previous;
-    previous = current;
-  }
-  const bytes = new Uint8Array(bits.buffer);
+  // XOR each value's 64 bits with the previous value's, as two 32-bit halves (no BigInt, so it
+  // runs on engines without BigInt typed arrays). Little-endian, as every phone CPU is.
+  const doubles = new Float64Array(values);
+  const halves = new Uint32Array(doubles.buffer);
+  for (let i = halves.length - 1; i >= 2; i -= 1) halves[i] = (halves[i]! ^ halves[i - 2]!) >>> 0;
+  const bytes = new Uint8Array(doubles.buffer);
   // Byte planes, most significant first, so the slowly changing sign and exponent bytes sit together.
   for (let plane = 7; plane >= 0; plane -= 1)
     for (let i = 0; i < values.length; i += 1) out.byte(bytes[i * 8 + plane]!);
@@ -191,13 +187,9 @@ function readNumbers(input: Reader, count: number, scale: Scale) {
   const planes = input.raw(count * 8);
   for (let plane = 7, k = 0; plane >= 0; plane -= 1)
     for (let i = 0; i < count; i += 1) bytes[i * 8 + plane] = planes[k++]!;
-  const bits = new BigUint64Array(bytes.buffer);
-  let previous = 0n;
-  for (let i = 0; i < count; i += 1) {
-    previous ^= bits[i]!;
-    bits[i] = previous;
-  }
-  return [...new Float64Array(bits.buffer)];
+  const halves = new Uint32Array(bytes.buffer);
+  for (let i = 2; i < halves.length; i += 1) halves[i] = (halves[i]! ^ halves[i - 2]!) >>> 0;
+  return [...new Float64Array(bytes.buffer)];
 }
 
 /** A nullable column: presence runs, then the present values. */
