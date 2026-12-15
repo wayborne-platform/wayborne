@@ -137,11 +137,12 @@ async function rollingCheap(ctx: MutationCtx, userId: string, summary: Pick<Doc<
   if (s !== null)
     window.push([summary.startedAt, s.score, s.speedControl, s.acceleration, s.braking, s.highSpeed, s.timeOfDay, s.distraction, s.speedingSeconds, s.phonePickups]);
   const rollingScore = window.length === 0 ? null : Math.round(window.reduce((sum, row) => sum + row[1]!, 0) / window.length);
-  await saveUser(ctx, userId, { rollingScore, window });
+  await saveUser(ctx, userId, { rollingScore, window }, user);
 }
 
-async function saveUser(ctx: MutationCtx, userId: string, fields: { rollingScore: number | null; window?: number[][] }) {
-  const user = await ctx.db.query("users").withIndex("by_user", (q) => q.eq("userId", userId)).unique();
+/** Writes the driver's derived fields. `known` is the driver row when the caller already read it. */
+async function saveUser(ctx: MutationCtx, userId: string, fields: { rollingScore: number | null; window?: number[][] }, known?: Doc<"users"> | null) {
+  const user = known !== undefined ? known : await ctx.db.query("users").withIndex("by_user", (q) => q.eq("userId", userId)).unique();
   if (user) await ctx.db.patch(user._id, fields);
   else await ctx.db.insert("users", { userId, ...fields });
 }
@@ -195,7 +196,7 @@ export const remove = mutation({
   },
 });
 
-const cursor = v.union(v.null(), v.object({ changedAt: v.int64(), creationTime: v.number(), id: v.string() }));
+const cursor = v.union(v.null(), v.object({ changedAt: v.int64(), creationTime: v.number() }));
 
 /** One change as the phone applies it. No file id leaves the server. */
 function changeOf(trip: Doc<"trips">) {
@@ -209,38 +210,40 @@ function changeOf(trip: Doc<"trips">) {
 
 /**
  * Changes after `after`, oldest first: new trips, edits, expired routes and deletion markers, in
- * commit order. Rows that share a commit timestamp (written by one mutation) are ordered as the
- * index stores them, by _creationTime then _id, and the cursor carries both to break the tie.
+ * commit order. Rows that share a commit timestamp (all rows one mutation writes) sit in the
+ * index by _creationTime, the index's implicit last field, so the cursor carries both and the
+ * read is two index ranges: the rest of the cursor's tie, then everything later. No row before
+ * the cursor is read again. Reads `limit + 1` rows so the last page says it is the last.
  */
 export const changes = query({
   args: { userId: v.string(), after: cursor, limit: v.number() },
   handler: async (ctx, { userId, after, limit }) => {
-    const rows = ctx.db
-      .query("trips")
-      .withIndex("by_user_changed", (q) =>
-        after === null ? q.eq("userId", userId) : q.eq("userId", userId).gte("changedAt", after.changedAt),
-      );
-    const page: Doc<"trips">[] = [];
-    let skipped = 0;
-    for await (const row of rows) {
-      if (
-        after !== null &&
-        row.changedAt === after.changedAt &&
-        (row._creationTime < after.creationTime || (row._creationTime === after.creationTime && row._id <= after.id))
-      ) {
-        skipped += 1;
-        continue;
-      }
-      page.push(row);
-      if (page.length === limit) break;
-    }
+    const index = ctx.db.query("trips");
+    const rest =
+      after === null
+        ? []
+        : await index
+            .withIndex("by_user_changed", (q) =>
+              q.eq("userId", userId).eq("changedAt", after.changedAt).gt("_creationTime", after.creationTime),
+            )
+            .take(limit + 1);
+    const later =
+      rest.length > limit
+        ? []
+        : await ctx.db
+            .query("trips")
+            .withIndex("by_user_changed", (q) =>
+              after === null ? q.eq("userId", userId) : q.eq("userId", userId).gt("changedAt", after.changedAt),
+            )
+            .take(limit + 1 - rest.length);
+    const rows = [...rest, ...later];
+    const page = rows.slice(0, limit);
     const last = page.at(-1);
     const metrics = await ctx.meta.getTransactionMetrics();
     return {
       page: page.map(changeOf),
-      cursor: last ? { changedAt: last.changedAt as bigint, creationTime: last._creationTime, id: last._id as string } : after,
-      isDone: page.length < limit,
-      skipped,
+      cursor: last ? { changedAt: last.changedAt as bigint, creationTime: last._creationTime } : after,
+      isDone: rows.length <= limit,
       metrics: { bytesRead: metrics.bytesRead.used, documentsRead: metrics.documentsRead.used },
     };
   },

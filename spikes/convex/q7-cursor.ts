@@ -23,7 +23,7 @@ const admin = adminClient();
 const userId = newUserId("q7");
 const day = 86_400_000;
 type Change = { tripId: string; version: number; deletedAt: number | null; hasRoute: boolean };
-type Cursor = { changedAt: bigint; creationTime: number; id: string } | null;
+type Cursor = { changedAt: bigint; creationTime: number } | null;
 
 /** The second phone: its copy of the trips, and its cursor, written together after each page. */
 const copy = new Map<string, Change>();
@@ -77,7 +77,7 @@ const tieUser = userId;
 const firstExpired = rows.find((r: { tripId: string }) => r.tripId === ids[0] || r.tripId === ids[1])!;
 const sharedTs = BigInt(firstExpired.changedAt);
 const afterTie = (await convex.query(api.probe.orders, { userId: tieUser })).filter((r: { changedAt: string }) => BigInt(r.changedAt) > sharedTs);
-check("a timestamp-only cursor (gt) skips the other row of the tie", !afterTie.some((r: { tripId: string; changedAt: string }) => r.changedAt === firstExpired.changedAt), "so the cursor carries _creationTime and _id too");
+check("a timestamp-only cursor (gt) skips the other row of the tie", !afterTie.some((r: { tripId: string; changedAt: string }) => r.changedAt === firstExpired.changedAt), "so the cursor carries _creationTime too");
 
 // Out of order: A starts first and spins; B starts 50 ms later and commits first. B goes through
 // its own client: ConvexHttpClient runs one client's mutations one at a time.
