@@ -3,7 +3,18 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "backend": "CONVEX_AGENT_MODE=anonymous convex dev --local --typecheck disable"
+    "backend": "HOME=$PWD/.home CONVEX_AGENT_MODE=anonymous convex dev --typecheck disable --tail-logs disable",
+    "push": "HOME=$PWD/.home CONVEX_AGENT_MODE=anonymous convex dev --once --typecheck disable",
+    "q1": "node --import ./lib/register.mjs q1-one-transaction.ts",
+    "q2": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./lib/register.mjs q2-codec.ts",
+    "q3": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./lib/register.mjs q3-restore-scores.ts",
+    "q4": "node --import ./lib/register.mjs q4-repeat-upload.ts",
+    "q5": "node --import ./lib/register.mjs q5-lost-reply.ts",
+    "q6": "node --import ./lib/register.mjs q6-edits.ts",
+    "q7": "node --import ./lib/register.mjs q7-cursor.ts",
+    "q8": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./lib/register.mjs q8-costs.ts",
+    "q9": "node --import ./lib/register.mjs q9-route-read.ts",
+    "q10": "node --import ./lib/register.mjs q10-expiry.ts"
   },
   "dependencies": {
     "convex": "1.51.2",
