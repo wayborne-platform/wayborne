@@ -137,12 +137,13 @@ function writePresence(out: Writer, present: readonly boolean[]) {
 function readPresence(input: Reader, count: number) {
   const present: boolean[] = [];
   let current = false;
-  while (present.length < count) {
+  // The writer always writes at least one run (an empty column is one run of 0).
+  do {
     const run = input.varint();
     if (present.length + run > count) throw new Error("Presence runs overrun the rows.");
     for (let i = 0; i < run; i += 1) present.push(current);
     current = !current;
-  }
+  } while (present.length < count);
   return present;
 }
 
