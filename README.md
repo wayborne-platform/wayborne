@@ -1,11 +1,13 @@
-<h1 align="center"><img src="docs/logo.png" alt="" width="40" align="absmiddle" /> Wayborne</h1>
+<p align="center"><img src="docs/logo.png" alt="Wayborne logo" width="88" /></p>
+
+<h3 align="center">Wayborne</h3>
 
 <p align="center">A driving coach that reads your car and scores how you drive.</p>
 
 <p align="center">
-  <img src="docs/screens/home.png" alt="Home: the rolling safety score, its four areas and recent trips" width="30%" />
+  <img src="docs/screens/home.png" alt="Home: the rolling safety score and the area to work on next" width="30%" />
   <img src="docs/screens/trips.png" alt="Trips: each drive with its score and safety events" width="30%" />
-  <img src="docs/screens/trip.png" alt="Trip: score, duration, distance, events and the score breakdown" width="30%" />
+  <img src="docs/screens/trip.png" alt="Trip: the trip score, duration, distance and events" width="30%" />
 </p>
 
 ## What it does
